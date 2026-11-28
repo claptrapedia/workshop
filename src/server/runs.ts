@@ -11,8 +11,8 @@ import {
   writeDraft,
   type AgentReply,
 } from './research.ts'
-import { probeSignal, sameSignal } from './sources.ts'
-import type { ItemSource, RunJob, RunScopeKind, RunView } from '../shared/types.ts'
+import { probeSignal, sameSignal, type SourceReaders } from './sources.ts'
+import type { ItemSource, RunJob, RunScopeKind, RunView, SourceSignal } from '../shared/types.ts'
 
 const GEAR = new Set(['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'])
 
@@ -42,14 +42,30 @@ let looping = false
 let pauseFlag = false
 let cancelFlag = false
 
+type RunIO = {
+  reply?: AgentReply
+  readers?: SourceReaders
+  probe?: (site: ItemSource['site'], url: string) => Promise<SourceSignal>
+  testMigration?: (id: string) => Promise<{ changed: boolean }>
+  exportMigration?: (id: string) => { filename: string }
+}
+
+let io: RunIO = {}
+
+export function setRunIO(next: RunIO): void {
+  io = next
+}
+
 export function runView(): RunView {
   const state = load()
+  const live = state?.status === 'running' || state?.status === 'paused'
+  const refetch = live && state ? state.refetch : settingGet('refetch') === '1'
   if (!state) {
     return {
       status: 'idle',
       job: null,
       scopeLabel: '',
-      refetch: settingGet('refetch') === '1',
+      refetch,
       done: 0,
       skipped: 0,
       remaining: 0,
@@ -63,7 +79,7 @@ export function runView(): RunView {
     status: state.status,
     job: state.job,
     scopeLabel: state.scopeLabel,
-    refetch: state.refetch,
+    refetch,
     done: state.done,
     skipped: state.skipped,
     remaining: state.queue.length,
@@ -381,14 +397,14 @@ async function publishChange(state: StoredRun, item: RunItem, reply: AgentReply)
   state.step = `Testing the migration for ${item.name}`
   save(state)
   try {
-    const tested = await testMigration(item.id)
+    const tested = io.testMigration ? await io.testMigration(item.id) : await testMigration(item.id)
     if (!tested.changed) {
       note(state, `${item.name}: unchanged prose, no file`)
       return 'ok'
     }
     state.step = `Exporting ${item.name}`
     save(state)
-    const exported = exportMigration(item.id)
+    const exported = io.exportMigration ? io.exportMigration(item.id) : exportMigration(item.id)
     note(state, `${item.name}: wrote ${exported.filename}`)
     return 'ok'
   } catch (error) {
@@ -409,7 +425,7 @@ async function signalMatches(state: StoredRun, source: ItemSource): Promise<bool
   state.step = `Checking ${source.url}`
   save(state)
   try {
-    const probed = await probeSignal(source.site, source.url)
+    const probed = io.probe ? await io.probe(source.site, source.url) : await probeSignal(source.site, source.url)
     return sameSignal(source.signal, probed)
   } catch (error) {
     if (isHard(error)) throw error
@@ -419,18 +435,21 @@ async function signalMatches(state: StoredRun, source: ItemSource): Promise<bool
 }
 
 function fetchItemSourceSafe(sourceId: string, viewerId: string) {
-  return fetchItemSource(sourceId, {}, viewerId)
+  return fetchItemSource(sourceId, io.readers ?? {}, viewerId)
 }
 
 async function findForRun(id: string): Promise<void> {
   const primary = getAgent()
   const other: AgentId = primary === 'claude' ? 'codex' : 'claude'
+  const ask = io.reply
+    ? async () => findPages(id, io.reply)
+    : async (agent: AgentId) => findPages(id, (purpose, prompt) => completeAgent(agent, prompt, purpose))
   try {
-    await findPages(id, (purpose, prompt) => completeAgent(primary, prompt, purpose))
+    await ask(primary)
   } catch (error) {
     if (isHard(error)) throw error
     try {
-      await findPages(id, (purpose, prompt) => completeAgent(other, prompt, purpose))
+      await ask(other)
     } catch (second) {
       if (isHard(second)) throw second
       throw new Error(`${primary}:\n${message(error)}\n\n${other}:\n${message(second)}`)
@@ -439,6 +458,7 @@ async function findForRun(id: string): Promise<void> {
 }
 
 function fallbackReply(): AgentReply {
+  if (io.reply) return io.reply
   return async (purpose, prompt) => {
     const primary = getAgent()
     const other: AgentId = primary === 'claude' ? 'codex' : 'claude'

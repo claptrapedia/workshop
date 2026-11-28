@@ -13,14 +13,16 @@ const ZIP = '/Users/keogh/Sites/claptrapedia/extractions/borderlands1e/extract-2
 const { classify, familyLabel } = await import('./classify.ts')
 const { decideDrops } = await import('./dedupe.ts')
 const { importExtract, storeIsReady } = await import('./extract.ts')
-const { candidateDetail, listCandidates, removeCandidate, restoreCandidate, saveImage, summarize } = await import('./library.ts')
+const { candidateDetail, groups, listCandidates, removeCandidate, restoreCandidate, saveImage, scopeCandidates, summarize } = await import('./library.ts')
 const { getDb } = await import('./db.ts')
 const { dataDir, imgDir } = await import('./paths.ts')
 const { acceptsReset, confirmSnapshot, exportSnapshot, resetStore, stageSnapshot } = await import('./snapshot.ts')
 const { agentLaunch, askAgent, getAgent, setAgent, taskLaunch } = await import('./agent.ts')
 const {
   addSource,
+  allowingEveryItem,
   approveDraft,
+  clearStaleFindAttention,
   fetchItemSource,
   findPages,
   rejectSource,
@@ -29,10 +31,12 @@ const {
   saveDraft,
   shareSource,
   unapproveDraft,
+  visibleSources,
   writeDraft,
 } = await import('./research.ts')
 const { captureText, fetchSource, listSources, lootlemonFact, storePageCapture, wikiFact } = await import('./sources.ts')
 const { applyLocally, exportMigration, migrationView, queueMigration, testMigration } = await import('./migrate.ts')
+const { cancelRun, pauseRun, resumeIfNeeded, resumeRun, runView, setRefetch, setRunIO, startRun } = await import('./runs.ts')
 const { exportLabel } = await import('../client/export-label.ts')
 
 type Member = {
@@ -1247,6 +1251,304 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
   assert.match(draftPrompt, /Phasewalk/)
   assert.match(draftPrompt, /fetched for this item/)
   assert.match(draftPrompt, /Leave out the parts about other characters/)
+})
+
+test('a run stores pages, drafts without approval, and survives pause, cancel, and a failed agent', { timeout: 300_000 }, async () => {
+  importExtract(ZIP)
+  const anarchy = idWhere(`c.path LIKE '%title_lowaccuracy1_anarchy'`)
+  const bone = idWhere(`c.path LIKE '%titleu_bonehead_boneshredder'`)
+  const boneUrl = 'https://www.lootlemon.com/weapon/bone-shredder-bl1'
+  const sharedUrl = 'https://borderlands.fandom.com/wiki/Shared_Catalogue'
+  let mark = '1'
+  let draftSummary = 'A first sentence for the catalogue.'
+  let signalMode: 'same' | 'changed' = 'same'
+  let failMode: 'ok' | 'hard' | 'soft' = 'ok'
+  let holdSearches = 0
+  let openHold: (() => void) | null = null
+  let holdGate = Promise.resolve()
+  const prompts: string[] = []
+  const fetches: string[] = []
+  const exports: string[] = []
+
+  function armHold() {
+    holdSearches = 1
+    holdGate = new Promise((resolve) => {
+      openHold = resolve
+    })
+  }
+
+  function storedSignal(url: string) {
+    const rows = getDb().prepare('SELECT body FROM sources').all() as { body: string }[]
+    for (const row of rows) {
+      const body = JSON.parse(row.body) as { url?: string; signal?: { revisionId: number | null; revisedAt: string | null; etag: string | null; lastModified: string | null; factHash: string | null } | null }
+      if (body.url === url && body.signal) return body.signal
+    }
+    return null
+  }
+
+  function draftOf(id: string) {
+    const row = getDb().prepare('SELECT body FROM drafts WHERE id = ?').get(id) as { body: string } | undefined
+    return row ? (JSON.parse(row.body) as { summary?: string; approved?: boolean }) : null
+  }
+
+  async function until(ready: (view: ReturnType<typeof runView>) => boolean) {
+    const start = Date.now()
+    let last = runView()
+    while (Date.now() - start < 20_000) {
+      last = runView()
+      if (ready(last)) return last
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    }
+    throw new Error(`run did not settle: ${JSON.stringify(last)}`)
+  }
+
+  setRunIO({
+    reply: async (purpose, prompt) => {
+      if (purpose === 'search') prompts.push(prompt)
+      if (failMode === 'hard') throw new Error('claude was not found on PATH')
+      if (failMode === 'soft') throw new Error('the model returned nothing')
+      if (purpose === 'search' && holdSearches > 0) {
+        holdSearches -= 1
+        await holdGate
+      }
+      if (purpose === 'draft') {
+        return {
+          model: 'claude-sonnet-5-5',
+          reply: JSON.stringify({
+            summary: draftSummary,
+            description: 'It fires in a way the card does not show. The second sentence stays off the card.',
+            notes: '',
+            manufacturer: '',
+            element: '',
+            rarity: '',
+            damage: '',
+          }),
+        }
+      }
+      const name = prompt.match(/^Name: (.+)$/m)?.[1] ?? 'Item'
+      const loot = prompt.match(/Check this LootLemon URL first: (\S+)/)?.[1] ?? null
+      const wiki = `https://borderlands.fandom.com/wiki/${name.replace(/['’]/g, '').replace(/[^A-Za-z0-9]+/g, '_')}`
+      return { model: 'claude-sonnet-5-5', reply: JSON.stringify({ wiki: [wiki], lootlemon: loot ? [loot] : [] }) }
+    },
+    readers: {
+      wiki: async (url) => {
+        if (url.includes('action=parse')) fetches.push(decodeURIComponent(url))
+        return wikiPages(`{{infobox weapon\n|manufacturer = Maker${mark}\n|type = SMG\n|element = Corrosive\n|damage_low = 1\n|damage_high = 2\n}}`)(url)
+      },
+      page: async (url) => {
+        fetches.push(url)
+        return { text: `BORDERLANDS 1\nItem\nBody_${mark}\n`, etag: `W/"${mark}"`, lastModified: null }
+      },
+    },
+    probe: async (_site, url) => {
+      if (signalMode === 'same') {
+        const stored = storedSignal(url)
+        if (stored) return stored
+      }
+      return { revisionId: 99, revisedAt: '2026-03-03T00:00:00Z', etag: 'W/"changed"', lastModified: null, factHash: null }
+    },
+    testMigration: async () => {
+      if (signalMode !== 'changed') throw new Error('migration on a first pass')
+      return { changed: true }
+    },
+    exportMigration: () => {
+      const filename = '20260101010101_DATA_bl1_example.sql'
+      exports.push(filename)
+      return { filename }
+    },
+  })
+
+  try {
+    assert.equal(runView().refetch, false)
+    assert.throws(() => startRun('find-pages', 'item', 'missing-item'), /no items/)
+
+    const found = startRun('find-pages', 'item', anarchy)
+    assert.equal(found.scopeLabel, 'Anarchy')
+    const anarchyRun = await until((view) => view.status === 'done')
+    assert.equal(anarchyRun.done, 1)
+    assert.equal(anarchyRun.remaining, 0)
+    assert.match(anarchyRun.lines.join('\n'), /Anarchy: pages stored/)
+    assert.match(prompts.at(-1) ?? '', /lootlemon\.com\/weapon\/anarchy-bl1/)
+    assert.match(prompts.at(-1) ?? '', /does not replace it/)
+    const anarchyPages = visibleSources(anarchy)
+    assert.ok(anarchyPages.some((row) => row.url.endsWith('/weapon/anarchy-bl1')))
+    assert.ok(anarchyPages.every((row) => row.via === null))
+    assert.equal(draftOf(anarchy), null)
+    assert.equal(fetches.length, 0)
+
+    const loot = anarchyPages.find((row) => row.url.endsWith('/weapon/anarchy-bl1'))
+    assert.ok(loot)
+    await allowingEveryItem(async () => {
+      rejectSource(loot.id)
+      const again = await findPages(anarchy, async () => ({
+        model: 'claude-sonnet-5-5',
+        reply: JSON.stringify({ wiki: [], lootlemon: [loot.url] }),
+      }))
+      assert.equal(again.sources.find((row) => row.url === loot.url)?.rejected, true)
+      restoreSource(loot.id)
+    })
+
+    await allowingEveryItem(async () => addSource(anarchy, boneUrl))
+    assert.ok(visibleSources(anarchy).some((row) => row.url === boneUrl))
+
+    const smgs = scopeCandidates('subtype', 'weapon/smg')
+    assert.equal(smgs[0]?.name, 'Anarchy')
+    assert.equal(smgs[1]?.name, 'Bitch')
+    armHold()
+    startRun('find-pages', 'subtype', 'weapon/smg')
+    await until((view) => view.currentName === 'Anarchy')
+    assert.throws(() => startRun('find-pages', 'item', anarchy), /already going/)
+    const pausing = pauseRun()
+    assert.match(pausing.step, /Pausing/)
+    openHold?.()
+    const paused = await until((view) => view.status === 'paused')
+    assert.equal(paused.done, 1)
+    assert.equal(paused.remaining, smgs.length - 1)
+    assert.equal(visibleSources(smgs[1].id).length, 0)
+    resumeRun()
+    const smgDone = await until((view) => view.status === 'done')
+    assert.equal(smgDone.done, smgs.length)
+    assert.ok(visibleSources(bone).some((row) => row.url === boneUrl))
+    assert.equal(visibleSources(anarchy).some((row) => row.url === boneUrl), false)
+
+    const grenades = scopeCandidates('type', 'grenade-mod')
+    assert.ok(grenades.length > 1)
+    armHold()
+    startRun('find-pages', 'type', 'grenade-mod')
+    await until((view) => view.currentName === grenades[0].name)
+    cancelRun()
+    openHold?.()
+    const cancelled = await until((view) => view.status === 'cancelled')
+    assert.equal(cancelled.remaining, 0)
+    assert.ok(visibleSources(grenades[0].id).length > 0)
+    assert.equal(visibleSources(grenades[1].id).length, 0)
+
+    const repeaters = scopeCandidates('subtype', 'weapon/repeater-pistol').filter((item) => item.name !== 'The Clipper')
+    failMode = 'hard'
+    startRun('find-pages', 'item', repeaters[0].id)
+    const stopped = await until((view) => view.status === 'stopped')
+    assert.match(stopped.error ?? '', /was not found on PATH/)
+    assert.match(stopped.step, new RegExp(repeaters[0].name))
+    assert.equal(stopped.remaining, 1)
+    resumeIfNeeded()
+    assert.equal(runView().status, 'stopped')
+    failMode = 'ok'
+
+    failMode = 'soft'
+    startRun('find-pages', 'item', repeaters[1].id)
+    await until((view) => view.status === 'done')
+    failMode = 'ok'
+    const attention = candidateDetail(repeaters[1].id)
+    assert.match(attention?.attentionText ?? '', /claude:/)
+    assert.match(attention?.attentionText ?? '', /codex:/)
+    assert.match(attention?.attentionText ?? '', /the model returned nothing/)
+    assert.ok(listCandidates({ group: 'weapon/repeater-pistol', q: repeaters[1].name, missing: false, removed: false, attention: true }).rows.some((row) => row.id === repeaters[1].id))
+    await allowingEveryItem(() => findPages(repeaters[1].id, async (_purpose, prompt) => {
+      const name = prompt.match(/^Name: (.+)$/m)?.[1] ?? 'Item'
+      return { model: 'claude-sonnet-5-5', reply: JSON.stringify({ wiki: [`https://borderlands.fandom.com/wiki/${name.replace(/[^A-Za-z0-9]+/g, '_')}`], lootlemon: [] }) }
+    }))
+    clearStaleFindAttention(repeaters[1].id)
+    assert.equal(candidateDetail(repeaters[1].id)?.attentionText, null)
+
+    const gear = new Set(['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'])
+    const pair = groups(false)
+      .filter((parent) => gear.has(parent.key))
+      .flatMap((parent) => parent.children.map((child) => ({ parent: parent.key, key: child.key, held: child.held })))
+      .find((child) => child.held === 2)
+    assert.ok(pair)
+    const pairItems = scopeCandidates('subtype', pair.key)
+    assert.equal(pairItems.length, 2)
+    await allowingEveryItem(async () => {
+      const added = addSource(pairItems[0].id, sharedUrl)
+      const source = added.sources.find((row) => row.url === sharedUrl)
+      assert.ok(source)
+      shareSource(source.id, 'item-type', pair.parent)
+    })
+    fetches.length = 0
+    const full = startRun('full', 'subtype', pair.key)
+    assert.equal(full.refetch, false)
+    const drafted = await until((view) => view.status === 'done')
+    assert.match(drafted.lines.join('\n'), /draft saved by claude-sonnet-5-5/)
+    assert.match(drafted.lines.join('\n'), /already handled in this run/)
+    assert.equal(exports.length, 0)
+    assert.equal(fetches.filter((url) => url.includes('Shared_Catalogue')).length, 1)
+    for (const item of pairItems) {
+      const draft = draftOf(item.id)
+      assert.equal(draft?.approved, false)
+      assert.equal(draft?.summary, draftSummary)
+    }
+
+    const published = pairItems[0].id
+    await allowingEveryItem(async () => approveDraft(published))
+    assert.equal(draftOf(published)?.approved, true)
+    signalMode = 'same'
+    startRun('updates', 'item', published)
+    const kept = await until((view) => view.status === 'done')
+    assert.match(kept.lines.join('\n'), /unchanged/)
+    assert.match(kept.lines.join('\n'), /draft stays approved/)
+    assert.equal(draftOf(published)?.summary, draftSummary)
+    assert.equal(exports.length, 0)
+
+    signalMode = 'changed'
+    mark = '2'
+    draftSummary = 'A later sentence for the catalogue.'
+    startRun('updates', 'item', published)
+    const revised = await until((view) => view.status === 'done')
+    assert.deepEqual(exports, ['20260101010101_DATA_bl1_example.sql'])
+    assert.match(revised.lines.join('\n'), /wrote 20260101010101_DATA_bl1_example.sql/)
+    assert.equal(draftOf(published)?.approved, true)
+    assert.equal(draftOf(published)?.summary, draftSummary)
+
+    const beforeRefetch = fetches.length
+    setRefetch(true)
+    assert.equal(runView().refetch, true)
+    signalMode = 'same'
+    startRun('updates', 'item', published)
+    const refetched = await until((view) => view.status === 'done')
+    assert.ok(fetches.length > beforeRefetch)
+    assert.match(refetched.lines.join('\n'), /draft stays approved/)
+    setRefetch(false)
+    assert.equal(runView().refetch, false)
+
+    const enemy = scopeCandidates('type', 'enemy')[0]
+    assert.ok(enemy)
+    startRun('full', 'item', enemy.id)
+    const enemyRun = await until((view) => view.status === 'done')
+    assert.match(enemyRun.lines.join('\n'), /no draft on this record yet/)
+    assert.equal(draftOf(enemy.id), null)
+
+    const fresh = scopeCandidates('subtype', 'weapon/revolver')[0]
+    assert.ok(fresh)
+    const saved = JSON.parse((getDb().prepare(`SELECT value FROM meta WHERE key = 'run'`).get() as { value: string }).value) as {
+      queue: unknown[]
+      status: string
+      job: string
+      done: number
+    }
+    saved.status = 'paused'
+    saved.job = 'find-pages'
+    saved.done = 0
+    saved.queue = [{ id: fresh.id, name: fresh.name, parentKey: fresh.parentKey }]
+    getDb().prepare(`UPDATE meta SET value = ? WHERE key = 'run'`).run(JSON.stringify(saved))
+    resumeIfNeeded()
+    assert.equal(runView().status, 'paused')
+    saved.status = 'running'
+    getDb().prepare(`UPDATE meta SET value = ? WHERE key = 'run'`).run(JSON.stringify(saved))
+    resumeIfNeeded()
+    const resumed = await until((view) => view.status === 'done')
+    assert.match(resumed.lines.join('\n'), new RegExp(`${fresh.name}: pages stored`))
+    assert.ok(visibleSources(fresh.id).length > 0)
+  } finally {
+    openHold?.()
+    failMode = 'ok'
+    holdSearches = 0
+    setRunIO({})
+    try {
+      cancelRun()
+    } catch {
+      // no run stored
+    }
+  }
 })
 
 function fakeDocker(sql: string, migrationsDir: string, fail: boolean) {

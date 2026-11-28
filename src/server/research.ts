@@ -107,8 +107,9 @@ export async function findPages(candidateId: string, replyWith?: AgentReply): Pr
     replyWith,
   )
   const urls = pagesIn(reply)
-  const own = await confirmedOwnPage(item)
-  if (own && !urls.some((page) => page.url === own)) urls.unshift({ site: 'lootlemon', url: own })
+  const own = ownLootlemon(item)
+  const confirmed = await confirmedOwnPage(item)
+  if (confirmed && !urls.some((page) => page.url === confirmed)) urls.unshift({ site: 'lootlemon', url: confirmed })
   if (!urls.length) throw new Error(`The agent did not find a useful page.\n\n${clip(reply)}`)
   const scopes = itemScopes(item)
   const existing = readSources()
