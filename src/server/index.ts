@@ -7,7 +7,7 @@ import multer from 'multer'
 import { createServer as createViteServer } from 'vite'
 
 import { askAgent, getAgent, setAgent } from './agent.ts'
-import { metaGet } from './db.ts'
+import { holdDb, metaGet, releaseDb } from './db.ts'
 import { applyDedupe } from './dedupe.ts'
 import { applyFolds } from './fold.ts'
 import { importExtract, storeIsReady } from './extract.ts'
@@ -41,13 +41,16 @@ import {
   openItemSource,
   rejectSource,
   removeShared,
+  clearStaleFindAttention,
   researchView,
   restoreSource,
   saveDraft,
   shareSource,
   unapproveDraft,
+  visibleSources,
   writeDraft,
 } from './research.ts'
+import { cancelRun, pauseRun, resumeIfNeeded, resumeRun, runView, setRefetch, startRun, haltRuns } from './runs.ts'
 import { captureText, fetchSource, listSources, openSource } from './sources.ts'
 
 if (process.versions.node !== '26.13.1') {
@@ -352,17 +355,27 @@ async function main(): Promise<void> {
         q: String(req.query.q ?? ''),
         missing: req.query.missing === '1',
         removed: req.query.removed === '1',
+        attention: req.query.attention === '1',
       }),
     )
   })
 
   app.get('/api/candidates/detail', (req, res) => {
-    const detail = candidateDetail(String(req.query.id ?? ''))
+    const id = String(req.query.id ?? '')
+    clearStaleFindAttention(id)
+    const detail = candidateDetail(id)
     if (!detail) {
       res.status(404).json({ error: 'That candidate is not in the store.' })
       return
     }
-    res.json(detail)
+    res.json({
+      ...detail,
+      sources: visibleSources(id).map((source) => ({
+        site: source.site,
+        url: source.url,
+        rejected: source.rejected,
+      })),
+    })
   })
 
   app.get('/api/candidates/records', (req, res) => {
@@ -472,12 +485,72 @@ async function main(): Promise<void> {
     res.json({ ok: true })
   })
 
+  app.get('/api/run', (_req, res) => {
+    if (!storeIsReady()) {
+      res.status(400).json({ error: 'Upload an extract first.' })
+      return
+    }
+    res.json(runView())
+  })
+
+  app.post('/api/run', (req, res) => {
+    try {
+      const job = req.body?.job
+      const scope = req.body?.scope
+      if (job !== 'find-pages' && job !== 'full' && job !== 'updates') throw new Error('Choose a run.')
+      if (scope !== 'everything' && scope !== 'type' && scope !== 'subtype' && scope !== 'item') {
+        throw new Error('Choose a scope.')
+      }
+      res.json(startRun(job, scope, String(req.body?.key ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/run/pause', (_req, res) => {
+    try {
+      res.json(pauseRun())
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/run/resume', (_req, res) => {
+    try {
+      res.json(resumeRun())
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/run/cancel', (_req, res) => {
+    try {
+      res.json(cancelRun())
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/run/refetch', (req, res) => {
+    try {
+      res.json(setRefetch(req.body?.on === true))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
   app.post('/api/reset', (req, res) => {
     if (!acceptsReset(req.body?.confirm)) {
       res.status(400).json({ error: 'Type CONFIRM to reset.' })
       return
     }
-    resetStore()
+    haltRuns()
+    holdDb()
+    try {
+      resetStore()
+    } finally {
+      releaseDb()
+    }
     res.json({ ready: false })
   })
 
@@ -507,6 +580,7 @@ async function main(): Promise<void> {
   if (storeIsReady()) {
     applyDedupe()
     applyFolds()
+    resumeIfNeeded()
   }
   server.listen(7914, '127.0.0.1', () => {
     const url = 'http://127.0.0.1:7914'

@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react'
 
 import { api } from './api.ts'
 import { Review } from './Review.tsx'
+import { startScoped } from './RunBar.tsx'
 import { mono } from './theme.ts'
 import { pilotForPath } from '../shared/pilots.ts'
 import type { CandidateDetail, RawRecord } from '../shared/types.ts'
@@ -60,8 +61,21 @@ export function Detail({
       .catch((caught: unknown) => {
         if (live) setError(caught instanceof Error ? caught.message : String(caught))
       })
+    const timer = setInterval(() => {
+      api<CandidateDetail>(`/api/candidates/detail?id=${encodeURIComponent(id)}`)
+        .then((next) => {
+          if (!live) return
+          setDetail((current) =>
+            current
+              ? { ...current, attention: next.attention, attentionText: next.attentionText, sources: next.sources }
+              : next,
+          )
+        })
+        .catch(() => {})
+    }, 2000)
     return () => {
       live = false
+      clearInterval(timer)
     }
   }, [id])
 
@@ -78,6 +92,10 @@ export function Detail({
     }, 150)
     return () => clearTimeout(handle)
   }, [imageQuery])
+
+  function show(caught: unknown) {
+    setError(caught instanceof Error ? caught.message : String(caught))
+  }
 
   async function patch(body: unknown) {
     setError('')
@@ -140,6 +158,29 @@ export function Detail({
           />
         )}
       </Box>
+      {!removed && (
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
+          <Button size="small" onClick={() => void startScoped('find-pages', 'item', detail.candidateId).catch(show)}>
+            Find pages · this item
+          </Button>
+          <Button size="small" onClick={() => void startScoped('full', 'item', detail.candidateId).catch(show)}>
+            Run · this item
+          </Button>
+          <Button size="small" onClick={() => void startScoped('updates', 'item', detail.candidateId).catch(show)}>
+            Check for updates
+          </Button>
+        </Box>
+      )}
+      {detail.attentionText && (
+        <Box sx={{ mb: 1.5 }}>
+          <Typography color="error" sx={{ whiteSpace: 'pre-wrap' }}>
+            {detail.attentionText}
+          </Typography>
+          <Button size="small" onClick={() => void navigator.clipboard.writeText(detail.attentionText ?? '')}>
+            Copy error
+          </Button>
+        </Box>
+      )}
       <Typography variant="body2" color="text.secondary">
         Extract bucket: {detail.extractedLabel}
       </Typography>
@@ -270,6 +311,22 @@ export function Detail({
         <Typography color="error" sx={{ mt: 2, whiteSpace: 'pre-wrap' }}>
           {error}
         </Typography>
+      )}
+
+      {!pilotForPath(detail.path) && (detail.sources?.length ?? 0) > 0 && (
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="subtitle2">Pages</Typography>
+          {detail.sources?.map((source) => (
+            <Typography
+              key={source.url}
+              sx={{ fontFamily: mono, fontSize: 12, wordBreak: 'break-all' }}
+              color={source.rejected ? 'text.secondary' : 'text.primary'}
+            >
+              {source.rejected ? 'Rejected · ' : ''}
+              {source.url}
+            </Typography>
+          ))}
+        </Box>
       )}
 
       {pilotForPath(detail.path) && <Review id={detail.candidateId} records={records} />}

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { api } from './api.ts'
 import { Detail } from './Detail.tsx'
+import { startScoped } from './RunBar.tsx'
 import { mono } from './theme.ts'
 import { pilotForPath } from '../shared/pilots.ts'
 import type { CandidateList, GroupNode } from '../shared/types.ts'
@@ -12,6 +13,7 @@ export function Library({ removed, onChanged }: { removed: boolean; onChanged: (
   const [group, setGroup] = useState('')
   const [query, setQuery] = useState('')
   const [missing, setMissing] = useState(false)
+  const [attention, setAttention] = useState(false)
   const [list, setList] = useState<CandidateList>({ total: 0, shown: 0, rows: [] })
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
@@ -41,15 +43,18 @@ export function Library({ removed, onChanged }: { removed: boolean; onChanged: (
         q: query,
         missing: missing ? '1' : '0',
         removed: removed ? '1' : '0',
+        attention: attention ? '1' : '0',
       })
       api<CandidateList>(`/api/candidates?${params}`)
         .then(setList)
         .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))
     }, 150)
     return () => clearTimeout(handle)
-  }, [group, query, missing, removed, reload])
+  }, [group, query, missing, attention, removed, reload])
 
   const current = groups.find((item) => item.key === group) ?? groups.find((item) => item.children.some((child) => child.key === group))
+  const node = current?.key === group ? current : current?.children.find((child) => child.key === group)
+  const child = Boolean(current && current.key !== group)
 
   return (
     <Box sx={{ height: '100%', display: 'flex', minHeight: 0 }}>
@@ -96,10 +101,26 @@ export function Library({ removed, onChanged }: { removed: boolean; onChanged: (
           <Button variant={missing ? 'contained' : 'outlined'} onClick={() => setMissing((value) => !value)}>
             Missing card image
           </Button>
+          <Button variant={attention ? 'contained' : 'outlined'} onClick={() => setAttention((value) => !value)}>
+            Needs attention
+          </Button>
+          {group && (
+            <>
+              <Button size="small" onClick={() => void startScoped('find-pages', child ? 'subtype' : 'type', group).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))}>
+                Find pages · {node?.label ?? 'group'}
+              </Button>
+              <Button size="small" onClick={() => void startScoped('full', child ? 'subtype' : 'type', group).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))}>
+                Run · {node?.label ?? 'group'}
+              </Button>
+              <Button size="small" onClick={() => void startScoped('updates', child ? 'subtype' : 'type', group).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))}>
+                Check for updates · {node?.label ?? 'group'}
+              </Button>
+            </>
+          )}
         </Box>
-        {current && (
+        {node && (
           <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 1 }}>
-            0 done · 0 need attention · {current.key === group ? current.held : (current.children.find((child) => child.key === group)?.held ?? list.total)} in this group
+            {node.done} done · {node.attention} need attention · {node.held} in this group
           </Typography>
         )}
         {error && (
@@ -145,6 +166,7 @@ export function Library({ removed, onChanged }: { removed: boolean; onChanged: (
               <Typography variant="caption" color="text.secondary">
                 {row.originLabel}
               </Typography>
+              {row.attention && <Chip size="small" color="error" label="Needs attention" />}
               {row.named && <Chip size="small" label="Named" />}
               {row.duplicateCount > 0 && <Chip size="small" color="warning" label="Same name" />}
             </Box>

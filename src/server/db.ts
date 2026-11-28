@@ -52,11 +52,26 @@ CREATE TABLE IF NOT EXISTS change_signals (id TEXT PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS queue (id TEXT PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS export_history (id TEXT PRIMARY KEY, body TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS attention (
+  candidate_id TEXT PRIMARY KEY,
+  body TEXT NOT NULL
+);
 `
 
 let database: DatabaseSync | null = null
+let held = false
+
+export function holdDb(): void {
+  held = true
+  closeDb()
+}
+
+export function releaseDb(): void {
+  held = false
+}
 
 export function getDb(): DatabaseSync {
+  if (held) throw new Error('The workshop store is reset.')
   if (!database) {
     fs.mkdirSync(dataDir, { recursive: true })
     database = new DatabaseSync(dbPath)

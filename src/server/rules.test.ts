@@ -1130,7 +1130,8 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
     /useful page/,
   )
   assert.match(clipperPrompt, /repeater pistol/)
-  assert.match(clipperPrompt, /lootlemon\.com\/weapon\//)
+  assert.match(clipperPrompt, /lootlemon\.com\/weapon\/the-clipper-bl1/)
+  assert.match(clipperPrompt, /does not replace it/)
   let shieldPrompt = ''
   await assert.rejects(
     findPages(shield, async (_purpose, text) => {
@@ -1141,7 +1142,7 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
   )
   assert.match(shieldPrompt, /Tediore shield/)
   assert.match(shieldPrompt, /no page of its own/)
-  assert.match(shieldPrompt, /lootlemon\.com\/shield\//)
+  assert.match(shieldPrompt, /lootlemon\.com\/shield\/healing-shield-bl1/)
   const foundShield = await findPages(shield, async () => ({
     model: 'claude-sonnet-5-5',
     reply: JSON.stringify({

@@ -50,6 +50,28 @@ export async function openSource(id: string): Promise<void> {
   await openUrl(proof.url)
 }
 
+export async function probeSignal(site: SourceSite, url: string, readers: SourceReaders = {}): Promise<SourceSignal> {
+  if (site === 'wiki') {
+    const read = readers.wiki ?? wikiJson
+    const revision = revisionOf(await read(wikiRevisionUrl(wikiPageName(url))))
+    return { ...emptySignal(), revisionId: revision.revid, revisedAt: revision.timestamp }
+  }
+  const response = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(20_000) })
+  return {
+    ...emptySignal(),
+    etag: response.headers.get('etag'),
+    lastModified: response.headers.get('last-modified'),
+  }
+}
+
+export function sameSignal(stored: SourceSignal | null, next: SourceSignal): boolean {
+  if (!stored) return false
+  if (stored.revisionId != null && next.revisionId != null) return stored.revisionId === next.revisionId
+  if (stored.etag && next.etag) return stored.etag === next.etag
+  if (stored.lastModified && next.lastModified) return stored.lastModified === next.lastModified
+  return false
+}
+
 export async function storePageCapture(
   id: string,
   site: SourceSite,
@@ -293,25 +315,56 @@ async function renderLootlemon(url: string): Promise<{ text: string; etag: strin
     const page = await browser.newPage({ viewport: { width: 1440, height: 1400 } })
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
     const accept = page.getByRole('button', { name: 'Accept all' })
-    if (await accept.count()) await accept.click({ timeout: 5_000 }).catch(() => {})
-    await page
-      .getByText('Parts', { exact: true })
+    if (await accept.count()) {
+      await accept.click({ timeout: 5_000 }).catch(async () => {
+        await accept.click({ force: true, timeout: 5_000 }).catch(() => {})
+      })
+    }
+    const tabs = page.locator('.tool-page_button-row [role="tab"]')
+    await tabs
       .first()
-      .click({ timeout: 5_000 })
-      .catch(() => {})
-    await page
-      .getByText('Body_1', { exact: true })
       .waitFor({ timeout: 10_000 })
       .catch(() => {})
+    const count = await tabs.count()
+    const chunks = [await page.locator('body').innerText()]
+    for (let index = 0; index < count; index += 1) {
+      const tab = tabs.nth(index)
+      const name = (await tab.innerText()).trim()
+      if (name === 'Changelog') continue
+      const selected = (await tab.getAttribute('class'))?.includes('w--current')
+      if (selected && chunks.length === 1) continue
+      await tab.click({ timeout: 5_000 }).catch(() => {})
+      if (name === 'Parts') {
+        await page
+          .getByText('Body_1', { exact: true })
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {})
+      }
+      chunks.push(await page.locator('body').innerText())
+    }
     const headers = response?.headers() ?? {}
     return {
-      text: await page.locator('body').innerText(),
+      text: mergeVisible(chunks),
       etag: headers.etag ?? null,
       lastModified: headers['last-modified'] ?? null,
     }
   } finally {
     await browser.close()
   }
+}
+
+function mergeVisible(chunks: string[]): string {
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const chunk of chunks) {
+    for (const raw of chunk.split('\n')) {
+      const line = raw.trim()
+      if (!line || seen.has(line)) continue
+      seen.add(line)
+      lines.push(line)
+    }
+  }
+  return lines.join('\n')
 }
 
 function pageBlocked(text: string, expect: string): boolean {

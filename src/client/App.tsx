@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api } from './api.ts'
 import { Library } from './Library.tsx'
+import { RunBar } from './RunBar.tsx'
 import { Settings } from './Settings.tsx'
 import { Sources } from './Sources.tsx'
 import { Splash } from './Splash.tsx'
@@ -128,6 +129,7 @@ export function App() {
           mods · {summary.classMods} class mods · {summary.artifacts} artifacts · {summary.maps} maps
         </Typography>
       )}
+      <RunBar />
       {(ping || pingError) && (
         <Box sx={{ px: 2.5, py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
           {ping && (

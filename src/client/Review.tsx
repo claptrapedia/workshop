@@ -276,6 +276,11 @@ function SourceRow({
       )}
       <Typography sx={{ fontFamily: mono, fontSize: 12, wordBreak: 'break-all' }}>{source.url}</Typography>
       {source.fact && <Typography variant="body2">{source.fact}</Typography>}
+      {source.stale && (
+        <Typography variant="body2" color="warning.main">
+          Changed. Needs a new capture.
+        </Typography>
+      )}
       {source.rejected && (
         <Typography variant="body2" color="warning.main">
           Rejected. A later find will not add it.

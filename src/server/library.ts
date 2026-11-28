@@ -83,12 +83,15 @@ export function summarize(): Summary {
 
 export function groups(removed: boolean): GroupNode[] {
   const views = loadViews().filter((view) => view.removed === removed)
-  const parents = new Map<string, Map<string, { label: string; held: number }>>()
+  const marks = progressMarks()
+  const parents = new Map<string, Map<string, { label: string; held: number; done: number; attention: number }>>()
   for (const view of views) {
     const children = parents.get(view.parentKey) ?? new Map()
     if (view.groupKey !== view.parentKey) {
-      const child = children.get(view.groupKey) ?? { label: view.childLabel ?? view.groupKey, held: 0 }
+      const child = children.get(view.groupKey) ?? { label: view.childLabel ?? view.groupKey, held: 0, done: 0, attention: 0 }
       child.held += 1
+      if (marks.done.has(view.stored.id)) child.done += 1
+      if (marks.attention.has(view.stored.id)) child.attention += 1
       children.set(view.groupKey, child)
     }
     parents.set(view.parentKey, children)
@@ -100,14 +103,36 @@ export function groups(removed: boolean): GroupNode[] {
         key: childKey,
         label: child.label,
         held: child.held,
-        done: 0,
-        attention: 0,
+        done: child.done,
+        attention: child.attention,
         children: [],
       }))
       .sort((a, b) => a.label.localeCompare(b.label))
-    const held = views.filter((view) => view.parentKey === key).length
-    return { key, label: groupLabel(key), held, done: 0, attention: 0, children }
+    const own = views.filter((view) => view.parentKey === key)
+    return {
+      key,
+      label: groupLabel(key),
+      held: own.length,
+      done: own.filter((view) => marks.done.has(view.stored.id)).length,
+      attention: own.filter((view) => marks.attention.has(view.stored.id)).length,
+      children,
+    }
   })
+}
+
+export function scopeCandidates(kind: 'everything' | 'type' | 'subtype' | 'item', key: string): { id: string; name: string; parentKey: string }[] {
+  const views = loadViews().filter((view) => !view.removed)
+  const matched =
+    kind === 'everything'
+      ? views
+      : kind === 'item'
+        ? views.filter((view) => view.stored.id === key)
+        : kind === 'type'
+          ? views.filter((view) => view.parentKey === key)
+          : views.filter((view) => view.groupKey === key)
+  return matched
+    .map((view) => ({ id: view.stored.id, name: view.stored.name || view.stored.path, parentKey: view.parentKey }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export function listCandidates(query: {
@@ -115,18 +140,21 @@ export function listCandidates(query: {
   q: string
   missing: boolean
   removed: boolean
+  attention?: boolean
 }): CandidateList {
   const needle = query.q.trim().toLowerCase()
   const pool = loadViews().filter((view) => view.removed === query.removed)
   const dupes = duplicateCounts(pool)
+  const marks = progressMarks()
   let views = pool
   if (query.group) {
     views = views.filter((view) => view.groupKey === query.group || view.parentKey === query.group)
   }
   if (needle) views = views.filter((view) => view.stored.name_key.includes(needle))
   if (query.missing) views = views.filter((view) => gear(view.itemType) && !view.imagePath)
+  if (query.attention) views = views.filter((view) => marks.attention.has(view.stored.id))
   views.sort((a, b) => (a.stored.name || a.stored.path).localeCompare(b.stored.name || b.stored.path))
-  const rows = views.slice(0, LIST_CAP).map((view) => toRow(view, dupes.get(view.stored.id) ?? 0))
+  const rows = views.slice(0, LIST_CAP).map((view) => toRow(view, dupes.get(view.stored.id) ?? 0, marks.attention.has(view.stored.id)))
   return { total: views.length, shown: rows.length, rows }
 }
 
@@ -140,7 +168,8 @@ export function candidateDetail(id: string): CandidateDetail | null {
     .get(id) as { n: number }
   const typeSet = view.stored.type_set === 1
   return {
-    ...toRow(view, dupes.length),
+    ...toRow(view, dupes.length, progressMarks().attention.has(view.stored.id)),
+    attentionText: attentionBody(view.stored.id),
     candidateId: view.stored.id,
     className: view.stored.class_name,
     originHint: view.stored.origin_hint,
@@ -306,7 +335,36 @@ function toView(row: Stored): View {
   }
 }
 
-function toRow(view: View, duplicateCount: number): CandidateRow {
+function progressMarks(): { done: Set<string>; attention: Set<string> } {
+  const attention = new Set(
+    (getDb().prepare('SELECT candidate_id FROM attention').all() as { candidate_id: string }[]).map((row) => row.candidate_id),
+  )
+  const done = new Set<string>()
+  const drafts = getDb().prepare('SELECT id, body FROM drafts').all() as { id: string; body: string }[]
+  for (const row of drafts) {
+    try {
+      const body = JSON.parse(row.body) as { approved?: boolean; candidateId?: string }
+      const id = body.candidateId || row.id
+      if (body.approved && !attention.has(id)) done.add(id)
+    } catch {
+      continue
+    }
+  }
+  return { done, attention }
+}
+
+function attentionBody(id: string): string | null {
+  const row = getDb().prepare('SELECT body FROM attention WHERE candidate_id = ?').get(id) as { body: string } | undefined
+  if (!row) return null
+  try {
+    const body = JSON.parse(row.body) as { text?: string }
+    return typeof body.text === 'string' ? body.text : row.body
+  } catch {
+    return row.body
+  }
+}
+
+function toRow(view: View, duplicateCount: number, attention: boolean): CandidateRow {
   const parent = groupLabel(view.parentKey)
   return {
     id: view.stored.id,
@@ -323,6 +381,7 @@ function toRow(view: View, duplicateCount: number): CandidateRow {
     removed: view.removed,
     dedupeReason: view.stored.dedupe_reason,
     named: view.parentKey === 'enemy' && /\.named\./i.test(view.stored.path_original),
+    attention,
   }
 }
 

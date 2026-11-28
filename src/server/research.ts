@@ -8,6 +8,17 @@ import { captureText, openUrl, storePageCapture, type SourceReaders } from './so
 
 export type AgentReply = (purpose: 'search' | 'draft', prompt: string) => Promise<{ model: string; reply: string }>
 
+let openDepth = 0
+
+export async function allowingEveryItem<T>(work: () => Promise<T>): Promise<T> {
+  openDepth += 1
+  try {
+    return await work()
+  } finally {
+    openDepth -= 1
+  }
+}
+
 export function researchView(candidateId: string): ResearchView {
   const item = subject(candidateId)
   const scopes = itemScopes(item)
@@ -88,15 +99,16 @@ export async function findPages(candidateId: string, replyWith?: AgentReply): Pr
       'Return every useful page, up to six from each site.',
       'Return JSON only, with no markdown:',
       `{"wiki":["https://borderlands.fandom.com/wiki/Page"],"lootlemon":["https://www.lootlemon.com${item.pilot.lootlemon}slug"]}`,
-      item.itemType === 'artifact'
-        ? 'Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be an artifact page or that action skill page on www.lootlemon.com.'
-        : `Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be ${item.pilot.noun} pages on www.lootlemon.com.`,
+      siteRule(item),
+      ...ownPageLines(item),
       ...artifactLines(item),
-      'Use an empty list when you cannot find a useful page. Do not invent a URL. Do not return a search page.',
+      'Use an empty list when you cannot find a useful page. Do not invent a URL. The LootLemon URL named above is the one to check. Do not return a search page.',
     ].join('\n'),
     replyWith,
   )
   const urls = pagesIn(reply)
+  const own = await confirmedOwnPage(item)
+  if (own && !urls.some((page) => page.url === own)) urls.unshift({ site: 'lootlemon', url: own })
   if (!urls.length) throw new Error(`The agent did not find a useful page.\n\n${clip(reply)}`)
   const scopes = itemScopes(item)
   const existing = readSources()
@@ -104,10 +116,34 @@ export async function findPages(candidateId: string, replyWith?: AgentReply): Pr
     const prior = existing.find((row) => row.url === page.url)
     if (prior?.rejected && prior.candidateId === item.id) continue
     if (prior?.scope && matches(prior.scope, scopes)) continue
-    if (prior && !prior.rejected) continue
+    if (prior && !prior.rejected) {
+      if (!prior.scope && prior.candidateId !== item.id && page.url === own) {
+        writeSource({ ...prior, candidateId: item.id })
+      }
+      continue
+    }
     writeSource(blankSource(item.id, page.site, page.url))
   }
   return researchView(item.id)
+}
+
+export function visibleSources(candidateId: string): ItemSource[] {
+  return readSources().filter((row) => row.candidateId === candidateId)
+}
+
+export function clearStaleFindAttention(candidateId: string): void {
+  if (!visibleSources(candidateId).some((row) => !row.rejected)) return
+  const row = getDb().prepare('SELECT body FROM attention WHERE candidate_id = ?').get(candidateId) as
+    | { body: string }
+    | undefined
+  if (!row) return
+  try {
+    const body = JSON.parse(row.body) as { step?: string }
+    if (body.step !== 'find-pages') return
+  } catch {
+    return
+  }
+  getDb().prepare('DELETE FROM attention WHERE candidate_id = ?').run(candidateId)
 }
 
 export function addSource(candidateId: string, rawUrl: string): ResearchView {
@@ -158,6 +194,11 @@ export function shareSource(sourceId: string, kind: unknown, value: unknown): Re
   return researchView(item.id)
 }
 
+export function markSourceStale(sourceId: string): void {
+  const source = mustSource(sourceId)
+  writeSource({ ...source, stale: true })
+}
+
 export async function fetchItemSource(sourceId: string, readers: SourceReaders = {}, viewerId = ''): Promise<ResearchView> {
   const source = mustSource(sourceId)
   const owner = source.candidateId ?? viewer(viewerId)
@@ -171,6 +212,7 @@ export async function fetchItemSource(sourceId: string, readers: SourceReaders =
       capturedAt: new Date().toISOString(),
       signal: stored.signal,
       error: null,
+      stale: false,
     })
   } catch (error) {
     writeSource({ ...source, error: error instanceof Error ? error.message : String(error) })
@@ -183,9 +225,15 @@ export async function openItemSource(sourceId: string): Promise<void> {
   await openUrl(source.url)
 }
 
-export async function writeDraft(candidateId: string, replyWith?: AgentReply): Promise<ResearchView> {
+export async function writeDraft(
+  candidateId: string,
+  replyWith?: AgentReply,
+  mode?: { keepApproved?: boolean },
+): Promise<ResearchView> {
   const view = researchView(candidateId)
-  if (view.draft?.approved) throw new Error('This draft is approved. A new proposal will not replace it.')
+  if (view.draft?.approved && !mode?.keepApproved) {
+    throw new Error('This draft is approved. A new proposal will not replace it.')
+  }
   if (!view.canWrite) throw new Error('Fetch a saved page before writing the draft.')
   const item = subject(view.candidateId)
   const records = recordText(view.candidateId)
@@ -230,11 +278,15 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
     element: text(body.element),
     rarity: text(body.rarity),
     damage: text(body.damage),
-    approved: false,
+    approved: Boolean(mode?.keepApproved && view.draft?.approved),
     model,
   }
   if (!draft.summary && !draft.description) throw new Error('The agent returned an empty draft.')
-  storeDraft(draft)
+  const previous = readDraft(view.candidateId)
+  storeDraft({
+    ...draft,
+    held: mode?.keepApproved ? (previous?.held ?? (previous ? fields(previous) : undefined)) : undefined,
+  })
   return researchView(view.candidateId)
 }
 
@@ -320,18 +372,86 @@ function subject(candidateId: string): Subject {
         overrideSubtype: string | null
       }
     | undefined
-  const pilot = row ? pilotForPath(row.path) : null
+  const named = row ? pilotForPath(row.path) : null
+  const corrected = Number(row?.typeSet ?? 0) === 1
+  const realType = (corrected ? row?.overrideType : row?.itemType) || ''
+  const pilot = named ?? (row && openDepth > 0 ? genericPilot(realType) : null)
   if (!row || !pilot) throw new Error('Find pages is only on Hellfire, The Clipper, the Healing Shield, Transfusion, Fireball, Shock, and Catalyst in this pass.')
-  const corrected = Number(row.typeSet ?? 0) === 1
   return {
     id: row.id,
     name: row.name,
     path: row.path,
-    itemType: (corrected ? row.overrideType : row.itemType) || pilot.itemType,
-    subtype: (corrected ? row.overrideSubtype : row.subtype) ?? pilot.subtype,
+    itemType: realType || named?.itemType || '',
+    subtype: (corrected ? row.overrideSubtype : row.subtype) ?? named?.subtype ?? null,
     characterId: Number(row.characterSet ?? 0) === 1 ? row.overrideCharacter : row.characterId,
     pilot,
   }
+}
+
+function genericPilot(itemType: string): Pilot {
+  const known: Record<string, { noun: string; kind: string; lootlemon: string }> = {
+    weapon: { noun: 'weapon', kind: 'weapon', lootlemon: '/weapon/' },
+    shield: { noun: 'shield', kind: 'shield', lootlemon: '/shield/' },
+    'grenade-mod': { noun: 'grenade mod', kind: 'grenade mod', lootlemon: '/grenade-mod/' },
+    'class-mod': { noun: 'class mod', kind: 'class mod', lootlemon: '/class-mod/' },
+    artifact: { noun: 'artifact', kind: 'artifact', lootlemon: '/artifact/' },
+  }
+  const match = known[itemType]
+  return {
+    path: '',
+    kind: match?.kind ?? (itemType || 'record'),
+    noun: match?.noun ?? 'entry',
+    itemType: (match ? itemType : 'weapon') as Pilot['itemType'],
+    lootlemon: match?.lootlemon ?? '',
+    subtype: null,
+    scopes: [],
+  }
+}
+
+function ownLootlemon(item: Subject): string | null {
+  const slug = item.name
+    .replace(/['’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!slug || !item.pilot.lootlemon) return null
+  return `https://www.lootlemon.com${item.pilot.lootlemon}${slug}-bl1`
+}
+
+async function confirmedOwnPage(item: Subject): Promise<string | null> {
+  const url = ownLootlemon(item)
+  if (!url || process.env.WORKSHOP_HOME) return null
+  try {
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'ClaptrapediaWorkshop/0.1' },
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'follow',
+    })
+    if (!response.ok) return null
+    const text = (await response.text()).toLowerCase()
+    if (!text.includes(item.name.toLowerCase())) return null
+    return url
+  } catch {
+    return null
+  }
+}
+
+function ownPageLines(item: Subject): string[] {
+  const url = ownLootlemon(item)
+  if (!url) return []
+  return [
+    `Check this LootLemon URL first: ${url}`,
+    'If that page is this item, it must be in the list. A related item, a hybrid, or a part does not replace it.',
+    'The wiki page for this item comes first. A boss, a manufacturer, or a different item is extra.',
+  ]
+}
+
+function siteRule(item: Subject): string {
+  if (!item.pilot.lootlemon) return 'Wiki URLs must be on borderlands.fandom.com. Do not return a LootLemon URL.'
+  if (item.itemType === 'artifact') {
+    return 'Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be an artifact page or that action skill page on www.lootlemon.com.'
+  }
+  return `Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be ${item.pilot.noun} pages on www.lootlemon.com.`
 }
 
 function viewer(viewerId: string): string {

@@ -27,6 +27,7 @@ export type ItemSource = {
   capturedAt: string | null
   signal: SourceSignal | null
   error: string | null
+  stale?: boolean
 }
 
 export type WeaponDraft = {
@@ -137,6 +138,7 @@ export type CandidateRow = {
   removed: boolean
   dedupeReason: string | null
   named: boolean
+  attention: boolean
 }
 
 export type CandidateList = {
@@ -172,6 +174,26 @@ export type CandidateDetail = CandidateRow & {
   }
   duplicates: DuplicatePointer[]
   recordCount: number
+  attentionText: string | null
+  sources?: { site: string; url: string; rejected: boolean }[]
+}
+
+export type RunJob = 'find-pages' | 'full' | 'updates'
+
+export type RunScopeKind = 'everything' | 'type' | 'subtype' | 'item'
+
+export type RunView = {
+  status: 'idle' | 'running' | 'paused' | 'cancelled' | 'stopped' | 'done'
+  job: RunJob | null
+  scopeLabel: string
+  refetch: boolean
+  done: number
+  skipped: number
+  remaining: number
+  currentName: string | null
+  step: string
+  error: string | null
+  lines: string[]
 }
 
 export type RawRecord = Record<string, unknown>
