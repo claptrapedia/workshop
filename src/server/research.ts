@@ -364,6 +364,7 @@ function cardLines(file: string | null): string[] {
     'The image is one example card. Copy the level requirement, damage, accuracy, fire rate and magazine from the numbers printed on it.',
     'The x1 to x4 mark is the tech rating on that card. When the two ends of the rating differ, put the mark in multiplier. When the image shows one rating and no spread, put that same number in multiplierMin and multiplierMax.',
     'An xN beside the damage is the projectile count. Leave the projectile fields empty when the card shows none.',
+    'A shield card shows level, capacity and recharge rate. It has no recharge delay.',
     'Do not invent a number that is not printed on the image. Red text is not a card figure. A spread still comes from the page text, not from this one card.',
   ]
 }
@@ -699,9 +700,9 @@ function cardPrompt(item: { itemType: string }): string {
   }
   if (item.itemType === 'shield') {
     return [
-      `${base},"card":{"level":"","capacity":"","rechargeRate":"","rechargeDelay":"","damage":"","rechargeDelayMin":"","rechargeDelayMax":""}}`,
-      'card is one shield card. level, capacity, rechargeRate and rechargeDelay are required. damage is set only when the shield itself deals damage.',
-      'rechargeDelayMin and rechargeDelayMax are the part spread for the delay. Leave them empty when the pages show only one delay.',
+      `${base},"card":{"level":"","capacity":"","rechargeRate":"","damage":""}}`,
+      'card is one shield card. level, capacity and rechargeRate are the figures on that card. A Borderlands 1 shield has no recharge delay, so leave rechargeDelay empty.',
+      'damage is set only when the shield itself deals damage.',
       'Do not invent a number. Leave a card field empty when no fetched page prints it.',
     ].join('\n')
   }

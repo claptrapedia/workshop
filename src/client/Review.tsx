@@ -72,15 +72,7 @@ const CARD_FIELDS: Record<string, { title: string; fields: { key: keyof ItemCard
         { key: 'level', label: 'Level' },
         { key: 'capacity', label: 'Capacity' },
         { key: 'rechargeRate', label: 'Recharge rate' },
-        { key: 'rechargeDelay', label: 'Recharge delay' },
         { key: 'damage', label: 'Damage' },
-      ],
-    },
-    {
-      title: 'Part spread',
-      fields: [
-        { key: 'rechargeDelayMin', label: 'Delay low' },
-        { key: 'rechargeDelayMax', label: 'Delay high' },
       ],
     },
   ],

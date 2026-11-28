@@ -284,7 +284,7 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
   if (!card.roll && (draft.damage.trim() || card.attempted)) {
     notes.push(
       view.itemType === 'shield'
-        ? 'Capacity stays off this migration. A shield roll also needs recharge rate and recharge delay.'
+        ? 'Capacity stays off this migration. A shield roll also needs the level and the recharge rate.'
         : view.itemType === 'grenade-mod'
           ? 'Damage stays off this migration. A grenade roll also needs the level on the card.'
           : 'Damage stays off this migration. A card roll also needs accuracy, fire rate and magazine.',
@@ -497,9 +497,9 @@ function planCard(raw: ItemCard | undefined, itemType: string): {
   } else if (itemType === 'shield') {
     const capacity = figure(card.capacity, 'count')
     const rechargeRate = figure(card.rechargeRate, 'rate')
-    const rechargeDelay = figure(card.rechargeDelay, 'delay')
+    const rechargeDelay = card.rechargeDelay.trim() ? figure(card.rechargeDelay, 'delay') : null
     const damage = card.damage.trim() ? figure(card.damage, 'count') : null
-    if (level && capacity && rechargeRate && rechargeDelay !== null && (!card.damage.trim() || damage)) {
+    if (level && capacity && rechargeRate && (!card.rechargeDelay.trim() || rechargeDelay !== null) && (!card.damage.trim() || damage)) {
       roll = blankRoll(level, { capacity, recharge_rate: rechargeRate, recharge_delay: rechargeDelay, damage })
     }
   } else if (level && figure(card.damage, 'count')) {
