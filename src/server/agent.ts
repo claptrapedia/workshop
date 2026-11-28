@@ -78,11 +78,12 @@ export async function completeAgent(
   agent: AgentId,
   prompt: string,
   purpose: 'search' | 'draft',
+  options?: { readImage?: boolean },
 ): Promise<{ model: string; reply: string }> {
   const model = agent === 'claude' ? CLAUDE_MODEL : CODEX_MODEL
   const timeout = purpose === 'search' ? 180_000 : TIMEOUT_MS
   const execute: AgentRun = (next, chosen) => {
-    const { command, args } = taskLaunch(next, chosen, prompt, purpose)
+    const { command, args } = taskLaunch(next, chosen, prompt, purpose, options)
     return spawnCli(command, args, timeout)
   }
   try {
@@ -98,12 +99,15 @@ export function taskLaunch(
   model: string,
   prompt: string,
   purpose: 'search' | 'draft',
+  options?: { readImage?: boolean },
 ): { command: string; args: string[] } {
   if (agent === 'claude') {
     const tools =
       purpose === 'search'
         ? ['--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch', '--permission-mode', 'dontAsk', '--permission-prompts', 'none']
-        : ['--tools=']
+        : options?.readImage
+          ? ['--tools', 'Read', '--allowedTools', 'Read', '--permission-mode', 'dontAsk', '--permission-prompts', 'none']
+          : ['--tools=']
     return {
       command: 'claude',
       args: [

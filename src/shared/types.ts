@@ -28,6 +28,32 @@ export type ItemSource = {
   signal: SourceSignal | null
   error: string | null
   stale?: boolean
+  card?: boolean
+}
+
+export type ItemCard = {
+  level: string
+  damage: string
+  accuracy: string
+  fireRate: string
+  magazine: string
+  capacity: string
+  rechargeRate: string
+  rechargeDelay: string
+  projectileMin: string
+  projectileMax: string
+  projectiles: string
+  multiplierMin: string
+  multiplierMax: string
+  multiplier: string
+  accuracyMin: string
+  accuracyMax: string
+  fireRateMin: string
+  fireRateMax: string
+  magazineMin: string
+  magazineMax: string
+  rechargeDelayMin: string
+  rechargeDelayMax: string
 }
 
 export type WeaponDraft = {
@@ -40,6 +66,7 @@ export type WeaponDraft = {
   element: string
   rarity: string
   damage: string
+  card: ItemCard
   approved: boolean
   model: string | null
 }

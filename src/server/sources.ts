@@ -1,8 +1,13 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import type { Browser, Page } from 'playwright'
 
 import type { SourceProof, SourceSignal, SourceSite } from '../shared/types.ts'
 import { getDb } from './db.ts'
+import { dataDir } from './paths.ts'
 
 const WIKI_PAGE = 'Hellfire_(Borderlands)'
 const WIKI_URL = 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)'
@@ -98,13 +103,21 @@ export async function storePageCapture(
   const loaded = readers.page ? await readers.page(url) : await renderLootlemon(url)
   const stored = lootlemonCapture(loaded, expect)
   saveCapture(id, stored.text)
+  if ('card' in loaded) saveCard(id, loaded.card ?? null)
   saveSignal(id, stored.signal)
   return { fact: stored.fact, signal: stored.signal }
 }
 
+export type LootlemonPage = {
+  text: string
+  etag: string | null
+  lastModified: string | null
+  card?: Buffer | null
+}
+
 export type SourceReaders = {
   wiki?: (url: string) => Promise<unknown>
-  page?: (url: string) => Promise<{ text: string; etag: string | null; lastModified: string | null }>
+  page?: (url: string) => Promise<LootlemonPage>
 }
 
 export async function fetchSource(id: string, readers: SourceReaders = {}): Promise<SourceProof> {
@@ -191,11 +204,12 @@ async function fetchWiki(
 
 async function fetchLootlemon(
   proof: (typeof PROOFS)[number],
-  read?: (url: string) => Promise<{ text: string; etag: string | null; lastModified: string | null }>,
+  read?: (url: string) => Promise<LootlemonPage>,
 ): Promise<SourceProof> {
   const loaded = read ? await read(proof.url) : await renderLootlemon(proof.url)
   const stored = lootlemonCapture(loaded, proof.name)
   saveCapture(proof.id, stored.text)
+  if ('card' in loaded) saveCard(proof.id, loaded.card ?? null)
   saveSignal(proof.id, stored.signal)
   return {
     ...blank(proof),
@@ -304,7 +318,7 @@ function wikiPageName(url: string): string {
   return decodeURIComponent(path)
 }
 
-async function renderLootlemon(url: string): Promise<{ text: string; etag: string | null; lastModified: string | null }> {
+async function renderLootlemon(url: string): Promise<LootlemonPage> {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch((error: unknown) => {
     throw new Error(
@@ -347,6 +361,7 @@ async function renderLootlemon(url: string): Promise<{ text: string; etag: strin
       text: mergeVisible(chunks),
       etag: headers.etag ?? null,
       lastModified: headers['last-modified'] ?? null,
+      card: await godRoll(browser, page),
     }
   } finally {
     await browser.close()
@@ -449,6 +464,45 @@ function writeSource(source: SourceProof): void {
        ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
     )
     .run(source.id, JSON.stringify(source))
+}
+
+export function captureCard(id: string): string | null {
+  const file = cardPath(id)
+  return existsSync(file) ? file : null
+}
+
+function cardPath(id: string): string {
+  return path.join(dataDir, 'cards', `${id}.png`)
+}
+
+function saveCard(id: string, png: Buffer | null): void {
+  const file = cardPath(id)
+  if (!png) {
+    if (existsSync(file)) rmSync(file)
+    return
+  }
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, png)
+}
+
+async function godRoll(browser: Browser, page: Page): Promise<Buffer | null> {
+  const src = await page
+    .locator('img.article_item-card')
+    .first()
+    .getAttribute('src')
+    .catch(() => null)
+  if (!src) return null
+  const shot = await browser.newPage({ viewport: { width: 640, height: 520 } })
+  try {
+    await shot.goto(src, { waitUntil: 'load', timeout: 20_000 })
+    const image = shot.locator('img').first()
+    if (await image.count()) return await image.screenshot({ type: 'png' })
+    return null
+  } catch {
+    return null
+  } finally {
+    await shot.close()
+  }
 }
 
 function saveCapture(id: string, text: string): void {

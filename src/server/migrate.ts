@@ -9,7 +9,8 @@ import { slug } from './classify.ts'
 import { getDb } from './db.ts'
 import { autoImage, imageFiles } from './images.ts'
 import { imgDir, root } from './paths.ts'
-import { researchView } from './research.ts'
+import { cardFrom, researchView } from './research.ts'
+import type { ItemCard } from '../shared/types.ts'
 
 const CONTAINER = 'claptrapedia-workshop-test'
 const VOLUME = 'claptrapedia-workshop-test'
@@ -30,6 +31,32 @@ type PublishedItem = {
   notes: string | null
 }
 
+type PublishedRoll = {
+  level: number
+  damage: number | null
+  accuracy: number | null
+  fire_rate: number | null
+  magazine: number | null
+  capacity: number | null
+  recharge_rate: number | null
+  recharge_delay: number | null
+  element_id: string | null
+  projectiles: number | null
+  multiplier: number | null
+}
+
+type PublishedRange = {
+  card_stat_id: string
+  value_min: number
+  value_max: number
+}
+
+type PublishedElement = {
+  element_id: string
+  multiplier_min: number | null
+  multiplier_max: number | null
+}
+
 type Catalogue = {
   item: PublishedItem | null
   manufacturerId: string | null
@@ -41,6 +68,9 @@ type Catalogue = {
   rarities: string[]
   references: string[]
   imagePath: string | null
+  roll?: PublishedRoll | null
+  ranges?: PublishedRange[]
+  elementRows?: PublishedElement[]
 }
 
 type RunOptions = {
@@ -250,13 +280,17 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
   const notes: string[] = []
   const imagePath = cardImage(candidateId, name, view.itemType)
   if (!imagePath) notes.push('No card image is selected, so the migration has no image row.')
-  if (draft.damage.trim()) {
+  const card = planCard(draft.card, view.itemType)
+  if (!card.roll && (draft.damage.trim() || card.attempted)) {
     notes.push(
       view.itemType === 'shield'
         ? 'Capacity stays off this migration. A shield roll also needs recharge rate and recharge delay.'
-        : 'Damage stays off this migration. A card roll also needs accuracy, fire rate and magazine.',
+        : view.itemType === 'grenade-mod'
+          ? 'Damage stays off this migration. A grenade roll also needs the level on the card.'
+          : 'Damage stays off this migration. A card roll also needs accuracy, fire rate and magazine.',
     )
   }
+  for (const note of card.notes) notes.push(note)
   const item: PublishedItem = {
     dlc_id: null,
     slug: id,
@@ -265,8 +299,8 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
     subtype_id: view.subtype,
     character_id: view.characterId,
     plain: false,
-    projectile_min: null,
-    projectile_max: null,
+    projectile_min: card.roll ? card.projectileMin : null,
+    projectile_max: card.roll ? card.projectileMax : null,
     summary,
     description: description || null,
     notes: itemNotes || null,
@@ -281,9 +315,17 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
     undo.push(deleteLink('item_manufacturers', 'manufacturer_id', id, manufacturer))
   }
   const element = link(draft.element, catalogue.elementId, 'element', notes)
+  const multipliers = element && card.roll ? card.multipliers : null
+  if (card.roll && card.multipliers && !element) notes.push('The tech rating stays off until the element is a catalogue id.')
   if (element && !catalogue.elements.includes(element)) {
-    lines.push(insertLink('item_elements', 'element_id', id, element))
+    lines.push(insertElement(id, element, multipliers))
     undo.push(deleteLink('item_elements', 'element_id', id, element))
+  } else if (element && multipliers) {
+    const published = (catalogue.elementRows ?? []).find((row) => row.element_id === element)
+    if (!published || published.multiplier_min !== multipliers.min || published.multiplier_max !== multipliers.max) {
+      lines.push(updateElement(id, element, multipliers))
+      undo.push(restoreElement(id, element, published ?? null))
+    }
   }
   const rarity = link(draft.rarity, catalogue.rarityId, 'rarity', notes)
   if (rarity && !catalogue.rarities.includes(rarity)) {
@@ -299,6 +341,20 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
     lines.push(insertReference(id, source.url))
     undo.push(deleteReference(id, source.url))
   }
+  if (card.roll) {
+    for (const range of card.ranges) {
+      const published = (catalogue.ranges ?? []).find((row) => row.card_stat_id === range.card_stat_id)
+      if (published && sameNumber(published.value_min, range.value_min) && sameNumber(published.value_max, range.value_max)) continue
+      lines.push(insertRange(id, view.itemType, range))
+      undo.push(published ? restoreRange(id, published) : deleteRange(id, range.card_stat_id))
+    }
+    const roll = { ...card.roll, element_id: element, multiplier: element ? card.roll.multiplier : null }
+    const publishedRoll = catalogue.roll ?? null
+    if (!sameRoll(publishedRoll, roll)) {
+      lines.push(insertRoll(id, view.itemType, roll, publishedRoll))
+      undo.push(publishedRoll ? restoreRoll(id, publishedRoll) : deleteRoll(id))
+    }
+  }
   undo.reverse()
   const sql = `-- migrate:up\n\n${lines.join('\n\n')}\n\n-- migrate:down\n${undo.length ? `\n${undo.join('\n\n')}\n` : ''}`
   const draftHash = createHash('sha256')
@@ -311,6 +367,7 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
         manufacturer: token(draft.manufacturer),
         element: token(draft.element),
         rarity: token(draft.rarity),
+        card: draft.card,
         imagePath,
         urls: view.sources.filter((row) => !row.rejected).map((row) => row.url).sort(),
         catalogue,
@@ -351,6 +408,207 @@ function insertItem(id: string, item: PublishedItem, published: PublishedItem | 
 
 function insertLink(table: string, column: string, id: string, value: string): string {
   return `INSERT INTO catalogue.${table} ("item_id", "game_id", "${column}")\nVALUES (${literal(id)}, 'borderlands', ${literal(value)})\nON CONFLICT ("item_id", "game_id", "${column}") DO NOTHING;`
+}
+
+function insertElement(id: string, element: string, multipliers: { min: number; max: number } | null): string {
+  if (!multipliers) return insertLink('item_elements', 'element_id', id, element)
+  return `INSERT INTO catalogue.item_elements ("item_id", "game_id", "element_id", "multiplier_min", "multiplier_max")\nVALUES (${literal(id)}, 'borderlands', ${literal(element)}, ${literal(multipliers.min)}, ${literal(multipliers.max)})\nON CONFLICT ("item_id", "game_id", "element_id") DO UPDATE SET\n  "multiplier_min" = EXCLUDED."multiplier_min",\n  "multiplier_max" = EXCLUDED."multiplier_max";`
+}
+
+function updateElement(id: string, element: string, multipliers: { min: number; max: number }): string {
+  return `UPDATE catalogue.item_elements SET\n  "multiplier_min" = ${literal(multipliers.min)},\n  "multiplier_max" = ${literal(multipliers.max)}\nWHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands' AND "element_id" = ${literal(element)};`
+}
+
+function restoreElement(id: string, element: string, published: PublishedElement | null): string {
+  return `UPDATE catalogue.item_elements SET\n  "multiplier_min" = ${literal(published?.multiplier_min ?? null)},\n  "multiplier_max" = ${literal(published?.multiplier_max ?? null)}\nWHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands' AND "element_id" = ${literal(element)};`
+}
+
+function insertRange(id: string, itemType: string, range: PublishedRange): string {
+  return `INSERT INTO catalogue.item_stat_ranges ("item_id", "game_id", "item_type_id", "card_stat_id", "value_min", "value_max")\nVALUES (${literal(id)}, 'borderlands', ${literal(itemType)}, ${literal(range.card_stat_id)}, ${literal(range.value_min)}, ${literal(range.value_max)})\nON CONFLICT ("item_id", "game_id", "card_stat_id") DO UPDATE SET\n  "item_type_id" = EXCLUDED."item_type_id",\n  "value_min" = EXCLUDED."value_min",\n  "value_max" = EXCLUDED."value_max";`
+}
+
+function restoreRange(id: string, published: PublishedRange): string {
+  return `UPDATE catalogue.item_stat_ranges SET\n  "value_min" = ${literal(published.value_min)},\n  "value_max" = ${literal(published.value_max)}\nWHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands' AND "card_stat_id" = ${literal(published.card_stat_id)};`
+}
+
+function deleteRange(id: string, stat: string): string {
+  return `DELETE FROM catalogue.item_stat_ranges WHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands' AND "card_stat_id" = ${literal(stat)};`
+}
+
+const ROLL_COLUMNS = [
+  'level',
+  'damage',
+  'accuracy',
+  'fire_rate',
+  'magazine',
+  'capacity',
+  'recharge_rate',
+  'recharge_delay',
+  'element_id',
+  'projectiles',
+  'multiplier',
+] as const
+
+function insertRoll(id: string, itemType: string, roll: PublishedRoll, published: PublishedRoll | null): string {
+  const values: Record<string, string | number | null> = { item_type_id: itemType, ...roll }
+  const columns = ['item_id', 'game_id', 'item_type_id', ...ROLL_COLUMNS]
+  const changed = ROLL_COLUMNS.filter((column) => !published || published[column] !== roll[column])
+  const update = !published
+    ? 'ON CONFLICT ("item_id", "game_id") DO NOTHING'
+    : changed.length
+      ? `ON CONFLICT ("item_id", "game_id") DO UPDATE SET\n  ${['item_type_id', ...changed].map((column) => `"${column}" = EXCLUDED."${column}"`).join(',\n  ')}`
+      : 'ON CONFLICT ("item_id", "game_id") DO NOTHING'
+  return `INSERT INTO catalogue.item_rolls (${columns.map((column) => `"${column}"`).join(', ')})\nVALUES (${literal(id)}, 'borderlands', ${columns.slice(2).map((column) => literal(values[column] ?? null)).join(', ')})\n${update};`
+}
+
+function restoreRoll(id: string, published: PublishedRoll): string {
+  const sets = ['item_type_id', ...ROLL_COLUMNS].filter((column) => column !== 'item_type_id')
+  return `UPDATE catalogue.item_rolls SET\n  ${sets.map((column) => `"${column}" = ${literal(published[column as keyof PublishedRoll])}`).join(',\n  ')}\nWHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands';`
+}
+
+function deleteRoll(id: string): string {
+  return `DELETE FROM catalogue.item_rolls WHERE "item_id" = ${literal(id)} AND "game_id" = 'borderlands';`
+}
+
+function planCard(raw: ItemCard | undefined, itemType: string): {
+  roll: PublishedRoll | null
+  ranges: PublishedRange[]
+  projectileMin: number | null
+  projectileMax: number | null
+  multipliers: { min: number; max: number } | null
+  notes: string[]
+  attempted: boolean
+} {
+  const card = cardFrom(raw)
+  const notes: string[] = []
+  const empty = { roll: null, ranges: [] as PublishedRange[], projectileMin: null, projectileMax: null, multipliers: null, notes, attempted: false }
+  if (itemType !== 'weapon' && itemType !== 'shield' && itemType !== 'grenade-mod') return empty
+  const attempted = Object.values(card).some((value) => value.trim())
+  const level = figure(card.level, 'count')
+  let roll: PublishedRoll | null = null
+  if (itemType === 'weapon') {
+    const damage = figure(card.damage, 'count')
+    const accuracy = figure(card.accuracy, 'score')
+    const fireRate = figure(card.fireRate, 'rate')
+    const magazine = figure(card.magazine, 'count')
+    if (level && damage && accuracy !== null && fireRate && magazine) {
+      roll = blankRoll(level, { damage, accuracy, fire_rate: fireRate, magazine })
+    }
+  } else if (itemType === 'shield') {
+    const capacity = figure(card.capacity, 'count')
+    const rechargeRate = figure(card.rechargeRate, 'rate')
+    const rechargeDelay = figure(card.rechargeDelay, 'delay')
+    const damage = card.damage.trim() ? figure(card.damage, 'count') : null
+    if (level && capacity && rechargeRate && rechargeDelay !== null && (!card.damage.trim() || damage)) {
+      roll = blankRoll(level, { capacity, recharge_rate: rechargeRate, recharge_delay: rechargeDelay, damage })
+    }
+  } else if (level && figure(card.damage, 'count')) {
+    roll = blankRoll(level, { damage: figure(card.damage, 'count') })
+  }
+  if (!roll) return { ...empty, attempted, notes }
+  const ranges: PublishedRange[] = []
+  const take = (label: string, minRaw: string, maxRaw: string, stat: string, rule: Figure) => {
+    const parsed = ends(minRaw, maxRaw, rule, stat === 'recharge-delay')
+    if (parsed === null) return
+    if (parsed === 'bad') {
+      notes.push(`${label} needs both ends, so that span stays off.`)
+      return
+    }
+    ranges.push({ card_stat_id: stat, value_min: parsed.min, value_max: parsed.max })
+  }
+  let projectileMin: number | null = null
+  let projectileMax: number | null = null
+  let multipliers: { min: number; max: number } | null = null
+  if (itemType === 'weapon') {
+    take('Accuracy', card.accuracyMin, card.accuracyMax, 'accuracy', 'rate')
+    take('Fire rate', card.fireRateMin, card.fireRateMax, 'fire-rate', 'rate')
+    take('Magazine', card.magazineMin, card.magazineMax, 'magazine', 'count')
+    const shots = ends(card.projectileMin, card.projectileMax, 'count', false)
+    if (shots === 'bad') notes.push('Projectile count needs both ends, so that spread stays off.')
+    if (shots && shots !== 'bad') {
+      projectileMin = shots.min
+      projectileMax = shots.max
+      roll.projectiles = shots.min === shots.max ? null : inside(card.projectiles, shots, 'count')
+      if (shots.min !== shots.max && roll.projectiles === null && card.projectiles.trim()) {
+        notes.push('The xN on this card is outside the projectile spread, so the roll leaves it unset.')
+      }
+    }
+    const rating = ends(card.multiplierMin, card.multiplierMax, 'rating', false)
+    if (rating === 'bad') notes.push('The tech rating needs both ends, so that spread stays off.')
+    if (rating && rating !== 'bad') {
+      multipliers = rating
+      roll.multiplier = rating.min === rating.max ? null : inside(card.multiplier, rating, 'rating')
+      if (rating.min !== rating.max && roll.multiplier === null && card.multiplier.trim()) {
+        notes.push('The tech rating on this card is outside the spread, so the roll leaves it unset.')
+      }
+    }
+  } else if (itemType === 'shield') {
+    take('Recharge delay', card.rechargeDelayMin, card.rechargeDelayMax, 'recharge-delay', 'delay')
+  }
+  return { roll, ranges, projectileMin, projectileMax, multipliers, notes, attempted }
+}
+
+function blankRoll(level: number, extra: Partial<PublishedRoll>): PublishedRoll {
+  return {
+    level,
+    damage: null,
+    accuracy: null,
+    fire_rate: null,
+    magazine: null,
+    capacity: null,
+    recharge_rate: null,
+    recharge_delay: null,
+    element_id: null,
+    projectiles: null,
+    multiplier: null,
+    ...extra,
+  }
+}
+
+type Figure = 'count' | 'score' | 'rate' | 'delay' | 'rating'
+
+function figure(raw: string, rule: Figure): number | null {
+  const trimmed = raw.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null
+  const value = Number(trimmed)
+  if (!Number.isFinite(value)) return null
+  if (rule === 'count' || rule === 'rating') {
+    if (!Number.isInteger(value) || value < 1) return null
+    if (rule === 'rating' && value > 4) return null
+    return value
+  }
+  if (rule === 'delay') return value >= 0 ? value : null
+  if (rule === 'rate') return value > 0 ? value : null
+  return value >= 0 ? value : null
+}
+
+function ends(minRaw: string, maxRaw: string, rule: Figure, delay: boolean): { min: number; max: number } | 'bad' | null {
+  if (!minRaw.trim() && !maxRaw.trim()) return null
+  const min = figure(minRaw, rule === 'rate' && delay ? 'delay' : rule)
+  const max = figure(maxRaw, rule === 'rate' && delay ? 'delay' : rule)
+  if (min === null || max === null || max < min) return 'bad'
+  if (!delay && min <= 0) return 'bad'
+  return { min, max }
+}
+
+function sameRoll(published: PublishedRoll | null, roll: PublishedRoll): boolean {
+  if (!published) return false
+  return ROLL_COLUMNS.every((column) =>
+    column === 'element_id'
+      ? published.element_id === roll.element_id
+      : sameNumber(published[column] as number | null, roll[column] as number | null),
+  )
+}
+
+function sameNumber(left: number | null, right: number | null): boolean {
+  if (left === null || right === null) return left === right
+  return Number(left) === Number(right)
+}
+
+function inside(raw: string, span: { min: number; max: number }, rule: Figure): number | null {
+  const value = figure(raw, rule)
+  if (value === null || value < span.min || value > span.max) return null
+  return value
 }
 
 function insertImage(id: string, imagePath: string, published: string | null): string {
@@ -442,7 +700,14 @@ function readCatalogue(
     'elements', COALESCE((SELECT json_agg(element_id ORDER BY element_id) FROM catalogue.item_elements WHERE item_id = ${literal(id)} AND game_id = 'borderlands'), '[]'::json),
     'rarities', COALESCE((SELECT json_agg(rarity_id ORDER BY rarity_id) FROM catalogue.item_rarities WHERE item_id = ${literal(id)} AND game_id = 'borderlands'), '[]'::json),
     'references', COALESCE((SELECT json_agg(url ORDER BY url) FROM catalogue.item_references WHERE item_id = ${literal(id)} AND game_id = 'borderlands'), '[]'::json),
-    'imagePath', (SELECT path FROM catalogue.item_images WHERE item_id = ${literal(id)} AND game_id = 'borderlands' AND kind = 'card')
+    'imagePath', (SELECT path FROM catalogue.item_images WHERE item_id = ${literal(id)} AND game_id = 'borderlands' AND kind = 'card'),
+    'roll', (SELECT json_build_object(
+      'level', level, 'damage', damage, 'accuracy', accuracy, 'fire_rate', fire_rate, 'magazine', magazine,
+      'capacity', capacity, 'recharge_rate', recharge_rate, 'recharge_delay', recharge_delay,
+      'element_id', element_id, 'projectiles', projectiles, 'multiplier', multiplier
+    ) FROM catalogue.item_rolls WHERE item_id = ${literal(id)} AND game_id = 'borderlands'),
+    'ranges', COALESCE((SELECT json_agg(json_build_object('card_stat_id', card_stat_id, 'value_min', value_min, 'value_max', value_max) ORDER BY card_stat_id) FROM catalogue.item_stat_ranges WHERE item_id = ${literal(id)} AND game_id = 'borderlands'), '[]'::json),
+    'elementRows', COALESCE((SELECT json_agg(json_build_object('element_id', element_id, 'multiplier_min', multiplier_min, 'multiplier_max', multiplier_max) ORDER BY element_id) FROM catalogue.item_elements WHERE item_id = ${literal(id)} AND game_id = 'borderlands'), '[]'::json)
   );`
   const text = run('docker', [
     'exec',

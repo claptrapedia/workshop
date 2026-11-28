@@ -10,12 +10,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { api } from './api.ts'
 import { Migration } from './Migration.tsx'
 import { mono } from './theme.ts'
-import type { ItemSource, RawRecord, ResearchView, WeaponDraft } from '../shared/types.ts'
+import type { ItemCard, ItemSource, RawRecord, ResearchView, WeaponDraft } from '../shared/types.ts'
 
 const SCOPE_KIND: Record<string, string> = {
   game: 'Game',
@@ -23,6 +23,76 @@ const SCOPE_KIND: Record<string, string> = {
   subtype: 'Subtype',
   manufacturer: 'Manufacturer',
   element: 'Element',
+}
+
+const CARD_FIELDS: Record<string, { title: string; fields: { key: keyof ItemCard; label: string; placeholder?: string }[] }[]> = {
+  weapon: [
+    {
+      title: 'On this card',
+      fields: [
+        { key: 'level', label: 'Level' },
+        { key: 'damage', label: 'Damage' },
+        { key: 'accuracy', label: 'Accuracy' },
+        { key: 'fireRate', label: 'Fire rate' },
+        { key: 'magazine', label: 'Magazine' },
+      ],
+    },
+    {
+      title: 'Projectiles',
+      fields: [
+        { key: 'projectileMin', label: 'Minimum' },
+        { key: 'projectileMax', label: 'Maximum' },
+        { key: 'projectiles', label: 'This card', placeholder: 'Only when min and max differ' },
+      ],
+    },
+    {
+      title: 'Tech rating',
+      fields: [
+        { key: 'multiplierMin', label: 'Minimum' },
+        { key: 'multiplierMax', label: 'Maximum' },
+        { key: 'multiplier', label: 'This card', placeholder: 'Only when min and max differ' },
+      ],
+    },
+    {
+      title: 'Part spread',
+      fields: [
+        { key: 'accuracyMin', label: 'Accuracy low' },
+        { key: 'accuracyMax', label: 'Accuracy high' },
+        { key: 'fireRateMin', label: 'Fire rate low' },
+        { key: 'fireRateMax', label: 'Fire rate high' },
+        { key: 'magazineMin', label: 'Magazine low' },
+        { key: 'magazineMax', label: 'Magazine high' },
+      ],
+    },
+  ],
+  shield: [
+    {
+      title: 'On this card',
+      fields: [
+        { key: 'level', label: 'Level' },
+        { key: 'capacity', label: 'Capacity' },
+        { key: 'rechargeRate', label: 'Recharge rate' },
+        { key: 'rechargeDelay', label: 'Recharge delay' },
+        { key: 'damage', label: 'Damage' },
+      ],
+    },
+    {
+      title: 'Part spread',
+      fields: [
+        { key: 'rechargeDelayMin', label: 'Delay low' },
+        { key: 'rechargeDelayMax', label: 'Delay high' },
+      ],
+    },
+  ],
+  'grenade-mod': [
+    {
+      title: 'On this card',
+      fields: [
+        { key: 'level', label: 'Level' },
+        { key: 'damage', label: 'Damage' },
+      ],
+    },
+  ],
 }
 
 const SCOPE_VALUE: Record<string, string> = {
@@ -213,32 +283,13 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
               <TextField label="Manufacturer" size="small" value={draft.manufacturer} onChange={(event) => setDraft({ ...draft, manufacturer: event.target.value })} />
               <TextField label="Element" size="small" value={draft.element} onChange={(event) => setDraft({ ...draft, element: event.target.value })} />
               <TextField label="Rarity" size="small" value={draft.rarity} onChange={(event) => setDraft({ ...draft, rarity: event.target.value })} />
-              <TextField label="Damage" size="small" value={draft.damage} onChange={(event) => setDraft({ ...draft, damage: event.target.value })} />
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <Button
-                  variant="outlined"
-                  disabled={Boolean(busy)}
-                  onClick={() => run('Saving the edit', api('/api/research/draft', { method: 'PUT', body: JSON.stringify({ id, ...draft }) }))}
-                >
-                  Save edit
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={Boolean(busy) || draft.approved}
-                  onClick={() => run('Approving', api('/api/research/approve', { method: 'POST', body: JSON.stringify({ id }) }))}
-                >
-                  Approve
-                </Button>
-                {draft.approved && (
-                  <Button
-                    variant="outlined"
-                    disabled={Boolean(busy)}
-                    onClick={() => run('Withdrawing the approval', api('/api/research/unapprove', { method: 'POST', body: JSON.stringify({ id }) }))}
-                  >
-                    Unapprove
-                  </Button>
-                )}
-              </Box>
+              <TextField
+                label={CARD_FIELDS[view?.itemType ?? ''] ? 'Damage span' : 'Damage'}
+                size="small"
+                placeholder={CARD_FIELDS[view?.itemType ?? ''] ? 'Wiki span across levels, such as 20-359' : ''}
+                value={draft.damage}
+                onChange={(event) => setDraft({ ...draft, damage: event.target.value })}
+              />
             </>
           ) : (
             <Typography variant="body2" color="text.secondary">
@@ -255,6 +306,69 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
           </Box>
         </Box>
       </Box>
+      {draft && CARD_FIELDS[view.itemType] && (
+        <Box sx={{ display: 'grid', gap: 1.5, mt: 2 }}>
+          <Typography variant="subtitle2">Card</Typography>
+          {CARD_FIELDS[view.itemType].map((group) => (
+            <Box key={group.title}>
+              <Typography variant="caption" color="text.secondary">
+                {group.title}
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: '150px minmax(0, 1fr) 150px minmax(0, 1fr)',
+                  columnGap: 1.5,
+                  rowGap: 1,
+                  alignItems: 'center',
+                  mt: 0.5,
+                }}
+              >
+                {group.fields.map((field) => (
+                  <Fragment key={field.key}>
+                    <Typography variant="body2">{field.label}</Typography>
+                    <TextField
+                      size="small"
+                      hiddenLabel
+                      value={draft.card[field.key]}
+                      placeholder={field.placeholder}
+                      slotProps={{ htmlInput: { 'aria-label': field.label } }}
+                      onChange={(event) => setDraft({ ...draft, card: { ...draft.card, [field.key]: event.target.value } })}
+                    />
+                  </Fragment>
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
+      {draft && (
+        <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
+          <Button
+            variant="outlined"
+            disabled={Boolean(busy)}
+            onClick={() => run('Saving the edit', api('/api/research/draft', { method: 'PUT', body: JSON.stringify({ id, ...draft }) }))}
+          >
+            Save edit
+          </Button>
+          <Button
+            variant="contained"
+            disabled={Boolean(busy) || draft.approved}
+            onClick={() => run('Approving', api('/api/research/approve', { method: 'POST', body: JSON.stringify({ id }) }))}
+          >
+            Approve
+          </Button>
+          {draft.approved && (
+            <Button
+              variant="outlined"
+              disabled={Boolean(busy)}
+              onClick={() => run('Withdrawing the approval', api('/api/research/unapprove', { method: 'POST', body: JSON.stringify({ id }) }))}
+            >
+              Unapprove
+            </Button>
+          )}
+        </Box>
+      )}
       {draft?.approved && <Migration id={id} />}
       <Dialog open={Boolean(capture)} onClose={() => setCapture(null)} fullWidth maxWidth="md">
         <DialogTitle>{capture?.title}</DialogTitle>
@@ -311,6 +425,14 @@ function SourceRow({
       )}
       <Typography sx={{ fontFamily: mono, fontSize: 12, wordBreak: 'break-all' }}>{source.url}</Typography>
       {source.fact && <Typography variant="body2">{source.fact}</Typography>}
+      {source.card && (
+        <Box
+          component="img"
+          src={`/api/sources/${source.id}/card?v=${encodeURIComponent(source.capturedAt ?? '')}`}
+          alt="God roll"
+          sx={{ display: 'block', mt: 1, width: 280, maxWidth: '100%', height: 'auto', borderRadius: 1, bgcolor: '#07080d' }}
+        />
+      )}
       {source.stale && (
         <Typography variant="body2" color="warning.main">
           Changed. Needs a new capture.

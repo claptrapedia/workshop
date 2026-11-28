@@ -51,7 +51,7 @@ import {
   writeDraft,
 } from './research.ts'
 import { cancelRun, pauseRun, resumeIfNeeded, resumeRun, runView, setRefetch, startRun, haltRuns } from './runs.ts'
-import { captureText, fetchSource, listSources, openSource } from './sources.ts'
+import { captureCard, captureText, fetchSource, listSources, openSource } from './sources.ts'
 
 if (process.versions.node !== '26.13.1') {
   console.error(`Workshop needs Node 26.13.1 (.nvmrc). This process is ${process.versions.node}.`)
@@ -118,6 +118,25 @@ async function main(): Promise<void> {
       return
     }
     res.json(listSources())
+  })
+
+  app.get('/api/sources/:id/card', (req, res) => {
+    if (!storeIsReady()) {
+      res.status(400).json({ error: 'Upload an extract first.' })
+      return
+    }
+    const id = req.params.id
+    if (!/^(?:src-[a-f0-9]{16}|proof-[a-z0-9-]+)$/.test(id)) {
+      res.status(400).json({ error: 'Unknown source.' })
+      return
+    }
+    const file = captureCard(id)
+    if (!file) {
+      res.status(404).json({ error: 'No card image stored.' })
+      return
+    }
+    res.setHeader('Cache-Control', 'no-cache')
+    res.type('png').sendFile(file)
   })
 
   app.get('/api/sources/:id/capture', (req, res) => {

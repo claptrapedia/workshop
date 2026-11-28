@@ -377,7 +377,7 @@ async function stepItem(state: StoredRun, item: RunItem, token: number): Promise
 
 async function publishChange(state: StoredRun, item: RunItem, reply: AgentReply): Promise<'ok' | 'attention'> {
   const before = researchView(item.id).draft
-  const beforeText = `${before?.summary ?? ''}\n${before?.description ?? ''}\n${before?.notes ?? ''}`
+  const beforeText = draftText(before)
   state.step = `Writing the draft for ${item.name}`
   save(state)
   try {
@@ -389,7 +389,7 @@ async function publishChange(state: StoredRun, item: RunItem, reply: AgentReply)
     return 'attention'
   }
   const after = researchView(item.id).draft
-  const afterText = `${after?.summary ?? ''}\n${after?.description ?? ''}\n${after?.notes ?? ''}`
+  const afterText = draftText(after)
   if (beforeText === afterText) {
     note(state, `${item.name}: prose unchanged, no migration`)
     return 'ok'
@@ -508,6 +508,10 @@ function isHard(error: unknown): boolean {
     return true
   }
   return /was not found on PATH|ECONNREFUSED|could not connect|the database system is|SQLITE_|disk I\/O error|no space left/i.test(text)
+}
+
+function draftText(draft: { summary?: string; description?: string; notes?: string; card?: unknown } | null | undefined): string {
+  return `${draft?.summary ?? ''}\n${draft?.description ?? ''}\n${draft?.notes ?? ''}\n${JSON.stringify(draft?.card ?? {})}`
 }
 
 function note(state: StoredRun, line: string): void {

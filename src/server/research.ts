@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 
 import { pilotForPath, type Pilot } from '../shared/pilots.ts'
-import type { ItemSource, ResearchView, SourceScope, SourceSignal, SourceSite, WeaponDraft } from '../shared/types.ts'
+import type { ItemCard, ItemSource, ResearchView, SourceScope, SourceSignal, SourceSite, WeaponDraft } from '../shared/types.ts'
 import { completeAgent, getAgent } from './agent.ts'
 import { getDb } from './db.ts'
-import { captureText, openUrl, storePageCapture, type SourceReaders } from './sources.ts'
+import { captureCard, captureText, openUrl, storePageCapture, type SourceReaders } from './sources.ts'
 
 export type AgentReply = (purpose: 'search' | 'draft', prompt: string) => Promise<{ model: string; reply: string }>
 
@@ -31,8 +31,8 @@ export function researchView(candidateId: string): ResearchView {
     itemType: item.itemType,
     subtype: item.subtype,
     characterId: item.characterId,
-    sources,
-    shared,
+    sources: sources.map(markCard),
+    shared: shared.map(markCard),
     scopes,
     draft: showDraft(readDraft(item.id)),
     canWrite: sources.some((row) => !row.rejected && row.via === 'fetch'),
@@ -242,6 +242,7 @@ export async function writeDraft(
     ...view.sources.filter((row) => !row.rejected && row.via),
     ...view.shared.filter((row) => !row.rejected && row.via),
   ]
+  const cardImage = firstCard(view.sources) ?? firstCard(view.shared)
   const { model, reply } = await ask(
     'draft',
     [
@@ -253,7 +254,8 @@ export async function writeDraft(
       'Do not copy a sentence from the sources. Do not quote the wiki or LootLemon.',
       'Leave a field empty when the evidence does not support it.',
       'Return JSON only, with no markdown:',
-      '{"summary":"","description":"","notes":"","manufacturer":"","element":"","rarity":"","damage":""}',
+      cardPrompt(item),
+      ...cardLines(cardImage),
       'summary is one sentence. description is two or three sentences.',
       'notes is a bug, a quirk, or an exception that does not belong in the description. Leave notes empty when there is nothing of that kind. Do not put the summary, the red text, a card number, or a fact that already has its own field into notes.',
       '',
@@ -267,6 +269,7 @@ export async function writeDraft(
       ]),
     ].join('\n'),
     replyWith,
+    Boolean(cardImage),
   )
   const body = jsonObject(reply) as Record<string, unknown>
   const draft: WeaponDraft = {
@@ -279,6 +282,7 @@ export async function writeDraft(
     element: text(body.element),
     rarity: text(body.rarity),
     damage: text(body.damage),
+    card: cardFrom(body.card),
     approved: Boolean(mode?.keepApproved && view.draft?.approved),
     model,
   }
@@ -304,6 +308,7 @@ export function saveDraft(candidateId: string, patch: Partial<WeaponDraft>): Res
     element: text(patch.element ?? current?.element),
     rarity: text(patch.rarity ?? current?.rarity),
     damage: text(patch.damage ?? current?.damage),
+    card: cardFrom({ ...current?.card, ...patch.card }),
     approved: current?.approved ?? false,
     model: current?.model ?? null,
     held: current?.approved ? current.held : undefined,
@@ -333,9 +338,34 @@ async function ask(
   purpose: 'search' | 'draft',
   prompt: string,
   replyWith?: AgentReply,
+  readImage = false,
 ): Promise<{ model: string; reply: string }> {
   if (replyWith) return replyWith(purpose, prompt)
-  return completeAgent(getAgent(), prompt, purpose)
+  return completeAgent(getAgent(), prompt, purpose, { readImage })
+}
+
+function markCard(row: ItemSource): ItemSource {
+  return captureCard(row.id) ? { ...row, card: true } : row
+}
+
+function firstCard(rows: { id: string; rejected?: boolean; via?: string | null; site?: string }[]): string | null {
+  for (const row of rows) {
+    if (row.rejected || !row.via || row.site !== 'lootlemon') continue
+    const file = captureCard(row.id)
+    if (file) return file
+  }
+  return null
+}
+
+function cardLines(file: string | null): string[] {
+  if (!file) return []
+  return [
+    `God-roll card image. Read this file and no other file: ${file}`,
+    'The image is one example card. Copy the level requirement, damage, accuracy, fire rate and magazine from the numbers printed on it.',
+    'The x1 to x4 mark is the tech rating on that card. When the two ends of the rating differ, put the mark in multiplier. When the image shows one rating and no spread, put that same number in multiplierMin and multiplierMax.',
+    'An xN beside the damage is the projectile count. Leave the projectile fields empty when the card shows none.',
+    'Do not invent a number that is not printed on the image. Red text is not a card figure. A spread still comes from the page text, not from this one card.',
+  ]
 }
 
 type Subject = {
@@ -600,6 +630,7 @@ type HeldFields = {
   element: string
   rarity: string
   damage: string
+  card: ItemCard
   model: string | null
 }
 
@@ -614,14 +645,80 @@ function fields(draft: WeaponDraft): HeldFields {
     element: draft.element,
     rarity: draft.rarity,
     damage: draft.damage,
+    card: draft.card,
     model: draft.model,
   }
+}
+
+export function blankCard(): ItemCard {
+  return {
+    level: '',
+    damage: '',
+    accuracy: '',
+    fireRate: '',
+    magazine: '',
+    capacity: '',
+    rechargeRate: '',
+    rechargeDelay: '',
+    projectileMin: '',
+    projectileMax: '',
+    projectiles: '',
+    multiplierMin: '',
+    multiplierMax: '',
+    multiplier: '',
+    accuracyMin: '',
+    accuracyMax: '',
+    fireRateMin: '',
+    fireRateMax: '',
+    magazineMin: '',
+    magazineMax: '',
+    rechargeDelayMin: '',
+    rechargeDelayMax: '',
+  }
+}
+
+export function cardFrom(value: unknown): ItemCard {
+  const body = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const card = blankCard()
+  for (const key of Object.keys(card) as (keyof ItemCard)[]) card[key] = text(body[key])
+  return card
+}
+
+function cardPrompt(item: { itemType: string }): string {
+  const base = '{"summary":"","description":"","notes":"","manufacturer":"","element":"","rarity":"","damage":""'
+  if (item.itemType === 'weapon') {
+    return [
+      `${base},"card":{"level":"","damage":"","accuracy":"","fireRate":"","magazine":"","projectileMin":"","projectileMax":"","projectiles":"","multiplierMin":"","multiplierMax":"","multiplier":"","accuracyMin":"","accuracyMax":"","fireRateMin":"","fireRateMax":"","magazineMin":"","magazineMax":""}}`,
+      'damage outside card is the wiki span across levels, such as 20-359, when a page prints one. It is not the number on one card.',
+      'card is one example card at one printed level. level, damage, accuracy, fireRate and magazine are the figures on that card.',
+      'projectileMin and projectileMax are the xN beside damage. Use the same number twice when the count is fixed. projectiles is the count that card picked, and only when the two ends differ.',
+      'multiplierMin and multiplierMax are the x1 to x4 tech rating for the element. multiplier is the rating that card picked, and only when the two ends differ.',
+      'accuracyMin and accuracyMax, fireRateMin and fireRateMax, magazineMin and magazineMax are the part spread, not the one card. Leave a spread empty when the pages show only one figure.',
+      'Do not invent a number. Leave a card field empty when no fetched page prints it.',
+    ].join('\n')
+  }
+  if (item.itemType === 'shield') {
+    return [
+      `${base},"card":{"level":"","capacity":"","rechargeRate":"","rechargeDelay":"","damage":"","rechargeDelayMin":"","rechargeDelayMax":""}}`,
+      'card is one shield card. level, capacity, rechargeRate and rechargeDelay are required. damage is set only when the shield itself deals damage.',
+      'rechargeDelayMin and rechargeDelayMax are the part spread for the delay. Leave them empty when the pages show only one delay.',
+      'Do not invent a number. Leave a card field empty when no fetched page prints it.',
+    ].join('\n')
+  }
+  if (item.itemType === 'grenade-mod') {
+    return [
+      `${base},"card":{"level":"","damage":""}}`,
+      'card is one grenade card. level and damage are the figures on that card. damage outside card is a span across levels, when a page prints one.',
+      'Do not invent a number. Leave a card field empty when no fetched page prints it.',
+    ].join('\n')
+  }
+  return `${base}}\nThis item has no card roll. Do not return card numbers.`
 }
 
 function showDraft(draft: StoredDraft | null): WeaponDraft | null {
   if (!draft) return null
   const { held: _held, ...shown } = draft
-  return { ...shown, notes: shown.notes ?? '' }
+  return { ...shown, notes: shown.notes ?? '', card: cardFrom(shown.card) }
 }
 
 function readDraft(candidateId: string): StoredDraft | null {
