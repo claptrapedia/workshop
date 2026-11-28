@@ -4,6 +4,13 @@ import { getDb } from './db.ts'
 const LEVEL =
   /^gd_elementalupgrade\.(roland|lilith|mordecai|brick)\.(corrosive|explosive|incendiary|shock)_level_(\d+)$/
 
+const ELEMENT_NAME: Record<string, string> = {
+  corrosive: 'Corrosive',
+  explosive: 'Explosive',
+  incendiary: 'Incendiary',
+  shock: 'Shock',
+}
+
 type Row = { id: string; path: string; name: string }
 
 type RecordRow = {
@@ -54,7 +61,8 @@ export function applyArtifactFold(): number {
       list.sort((a, b) => a.level - b.level)
       const keeper = list[0]
       if (!keeper) continue
-      const plain = keeper.row.name.replace(/ \d+$/, '')
+      const element = LEVEL.exec(keeper.row.path)?.[2] ?? ''
+      const plain = ELEMENT_NAME[element] ?? keeper.row.name.replace(/ \d+$/, '')
       rename.run(plain, plain.trim().toLowerCase().replace(/\s+/g, ' '), keeper.row.id)
       const have = new Set(
         (recordIds.all(keeper.row.id) as { record_id: string }[]).map((record) => record.record_id),

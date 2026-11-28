@@ -79,6 +79,7 @@ export function importExtract(zipPath: string): Summary {
     writeExtract(incoming, entries, manifestKey)
     const built = buildCandidates(incoming)
     writeCandidates(built)
+    releaseAutomaticRemovals()
     applyDedupe()
     applyFolds()
     metaSet('ready', '1')
@@ -458,6 +459,19 @@ function namesOf(row: Loose): { name: string; field: string }[] {
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function releaseAutomaticRemovals(): void {
+  getDb()
+    .prepare(
+      `DELETE FROM corrections
+       WHERE removed = 1
+         AND dedupe_reason IS NOT NULL
+         AND type_set = 0
+         AND character_set = 0
+         AND image_set = 0`,
+    )
+    .run()
 }
 
 function writeCandidates(built: { id: string; values: unknown[]; records: BuiltRecord[] }[]): void {

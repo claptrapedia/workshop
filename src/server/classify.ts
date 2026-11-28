@@ -20,6 +20,29 @@ const WEAPON_PACKAGE: Record<string, string> = {
 
 const CHARACTERS = new Set(['roland', 'lilith', 'mordecai', 'brick'])
 
+const LOYALTY_CHARACTER: Record<string, string> = {
+  prefix_loyalty_pangolin_tank: 'brick',
+  prefix_loyalty_tediore_commonman: 'brick',
+  prefix_loyalty_torgue_badass: 'brick',
+  prefix_loyalty_dahl_professional: 'lilith',
+  prefix_loyalty_eridian_eridianwarrior: 'lilith',
+  prefix_loyalty_maliwan_specialist: 'lilith',
+  prefix_loyalty_anshin_peacekeeper: 'mordecai',
+  prefix_loyalty_hyperion_sharpshooter: 'mordecai',
+  prefix_loyalty_jakobs_gunfighter: 'mordecai',
+  prefix_loyalty_atlas_champion: 'roland',
+  prefix_loyalty_sands_gunman: 'roland',
+  prefix_loyalty_vladof_patriot: 'roland',
+}
+
+function classModCharacter(file: string): string | null {
+  const stem = file.toLowerCase()
+  for (const id of CHARACTERS) {
+    if (stem.includes(`_${id}_`) || stem.endsWith(`_${id}`)) return id
+  }
+  return LOYALTY_CHARACTER[stem] ?? null
+}
+
 export type Bucket = {
   groupKind: string
   itemType: string | null
@@ -86,6 +109,14 @@ export function classify(input: {
   }
 
   if (kind === 'ItemNamePartDefinition') {
+    if ((pkg === 'gd_commanddecks' || pkg === 'dlc3_gd_commanddecks') && segment.startsWith('prefix')) {
+      return {
+        groupKind: 'class-mod',
+        itemType: 'class-mod',
+        subtype: null,
+        characterId: classModCharacter(file),
+      }
+    }
     if (prefix || !title) return equipmentName
     if (pkg === 'gd_shields' || pkg === 'dlc3_gd_item_uniqueparts') {
       return { groupKind: 'shield', itemType: 'shield', subtype: null, characterId: null }
@@ -99,9 +130,7 @@ export function classify(input: {
         characterId: null,
       }
     }
-    if (pkg === 'gd_commanddecks' || pkg === 'dlc3_gd_commanddecks') {
-      return { groupKind: 'class-mod', itemType: 'class-mod', subtype: null, characterId: null }
-    }
+    if (pkg === 'gd_commanddecks' || pkg === 'dlc3_gd_commanddecks') return equipmentName
     return equipmentName
   }
 

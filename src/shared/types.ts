@@ -48,6 +48,7 @@ export type ResearchView = {
   name: string
   itemType: string
   subtype: string | null
+  characterId: string | null
   sources: ItemSource[]
   shared: ItemSource[]
   scopes: SourceScope[]

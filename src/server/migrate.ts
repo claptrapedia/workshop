@@ -244,6 +244,9 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
     io,
   )
   if (view.subtype && !catalogue.subtypeId) throw new Error(`The catalogue has no ${view.itemType} subtype ${view.subtype}.`)
+  if ((view.itemType === 'class-mod' || view.itemType === 'artifact') && !view.characterId) {
+    throw new Error('This item needs a character before it can be exported.')
+  }
   const notes: string[] = []
   const imagePath = cardImage(candidateId, name, view.itemType)
   if (!imagePath) notes.push('No card image is selected, so the migration has no image row.')
@@ -260,7 +263,7 @@ function buildPlan(candidateId: string, io?: MigrationIO): Plan {
     name,
     item_type_id: view.itemType,
     subtype_id: view.subtype,
-    character_id: null,
+    character_id: view.characterId,
     plain: false,
     projectile_min: null,
     projectile_max: null,
@@ -486,16 +489,28 @@ function appliedRows(id: string, io?: MigrationIO): string {
 function cardImage(candidateId: string, name: string, itemType: string): string | null {
   const row = getDb()
     .prepare(
-      `SELECT r.image_set AS imageSet, r.image_path AS imagePath
+      `SELECT c.path AS path, c.character_id AS characterId,
+              r.character_set AS characterSet, r.character_id AS overrideCharacter,
+              r.image_set AS imageSet, r.image_path AS imagePath
        FROM candidates c
        LEFT JOIN corrections r ON r.candidate_id = c.id
        WHERE c.id = ?`,
     )
-    .get(candidateId) as { imageSet: number | bigint | null; imagePath: string | null } | undefined
+    .get(candidateId) as
+    | {
+        path: string
+        characterId: string | null
+        characterSet: number | bigint | null
+        overrideCharacter: string | null
+        imageSet: number | bigint | null
+        imagePath: string | null
+      }
+    | undefined
   if (Number(row?.imageSet ?? 0) === 1) {
     return row?.imagePath && imageFiles().has(row.imagePath) ? row.imagePath : null
   }
-  return autoImage(itemType, name)
+  const characterId = Number(row?.characterSet ?? 0) === 1 ? row?.overrideCharacter : row?.characterId
+  return autoImage(itemType, name, { characterId, path: row?.path })
 }
 
 function copyImage(imagePath: string, siteDir: string): void {

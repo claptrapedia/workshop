@@ -78,9 +78,6 @@ export function applyCull(): number {
     ).run()
     const fixName = db.prepare('UPDATE candidates SET name = ?, name_key = ? WHERE path LIKE ?')
     for (const fix of NAME_FIXES) fixName.run(fix.name, fix.key, fix.path)
-    for (const id of ['brick', 'lilith', 'mordecai', 'roland']) {
-      db.prepare(`UPDATE candidates SET character_id = ? WHERE path LIKE ?`).run(id, `%title_comdeck${id}`)
-    }
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')

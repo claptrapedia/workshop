@@ -140,6 +140,33 @@ test('classification follows the package and the title', () => {
     'lilith',
   )
   assert.equal(
+    classify({
+      className: 'ItemNamePartDefinition',
+      path: 'gd_CommandDecks.Prefix.Prefix_Lilith_Catalyst',
+      category: 'equipment_name',
+      name: 'Catalyst',
+    }).characterId,
+    'lilith',
+  )
+  assert.equal(
+    classify({
+      className: 'ItemNamePartDefinition',
+      path: 'gd_CommandDecks.Prefix.Prefix_Loyalty_Atlas_Champion',
+      category: 'equipment_name',
+      name: 'Champion',
+    }).characterId,
+    'roland',
+  )
+  assert.equal(
+    classify({
+      className: 'ItemNamePartDefinition',
+      path: 'gd_CommandDecks.Title.Title_ComDeckLilith',
+      category: 'equipment_name',
+      name: 'Class Mod',
+    }).groupKind,
+    'equipment_name',
+  )
+  assert.equal(
     familyLabel('gd_Balance_Enemies_Humans.Bandits.Named.Pawn_Balance_Bonehead', 'enemy'),
     'Bandits',
   )
@@ -195,14 +222,14 @@ test('duplicate pass drops a nameless object and a dlc copy, and keeps two real 
 test('the capture import builds the working set', { timeout: 180_000 }, () => {
   assert.ok(existsSync(ZIP), `Missing capture zip at ${ZIP}`)
   const summary = importExtract(ZIP)
-  assert.equal(summary.candidates, 1010)
+  assert.equal(summary.candidates, 1037)
   assert.equal(summary.weapons, 164)
   assert.equal(summary.smgs, 14)
   assert.equal(summary.enemies, 254)
   assert.equal(summary.artifacts, 16)
   assert.equal(summary.shields, 42)
   assert.equal(summary.grenadeMods, 11)
-  assert.equal(summary.classMods, 19)
+  assert.equal(summary.classMods, 46)
   assert.equal(summary.missions, 226)
   assert.equal(summary.locations, 77)
   assert.equal(summary.maps, 69)
@@ -213,10 +240,16 @@ test('the capture import builds the working set', { timeout: 180_000 }, () => {
   assert.equal(nameWhere(`c.path LIKE '%title_damage1_driver'`), 'Driver')
   assert.equal(nameWhere(`c.path LIKE '%adrenaline_lilith'`), 'Adrenaline - Lilith')
   assert.equal(nameWhere(`c.path LIKE '%titlem_sands1_crux'`), 'Crux')
+  assert.equal(nameWhere(`c.path LIKE '%lilith.shock_level_1'`), 'Shock')
+  assert.equal(nameWhere(`c.path LIKE '%brick.corrosive_level_1'`), 'Corrosive')
   assert.equal(count(`c.path LIKE '%pawn_balance_bonehead' AND c.path NOT LIKE '%dlc2%'`), 1)
   assert.equal(removedWhere(`c.path LIKE '%dlc2_pawn_balance_bonehead'`), 1)
   assert.equal(removedWhere(`c.path LIKE '%pawn_balance_boss_captain1'`), 1)
-  assert.equal(characterWhere(`c.path LIKE '%title_comdeckbrick'`), 'brick')
+  assert.equal(characterWhere(`c.path LIKE '%prefix_brick_berserker'`), 'brick')
+  assert.equal(characterWhere(`c.path LIKE '%prefix_loyalty_torgue_badass'`), 'brick')
+  assert.equal(characterWhere(`c.path LIKE '%prefix_lilith_catalyst'`), 'lilith')
+  assert.equal(nameWhere(`c.path LIKE '%prefix_lilith_catalyst'`), 'Catalyst')
+  assert.equal(removedWhere(`c.path LIKE '%title_comdecklilith'`), 1)
   const hellfire = listCandidates({ group: 'weapon/smg', q: 'hellfire', missing: false, removed: false })
   assert.equal(hellfire.total, 1)
   const brick = listCandidates({ group: 'artifact/brick', q: '', missing: false, removed: false })
@@ -232,16 +265,25 @@ test('the capture import builds the working set', { timeout: 180_000 }, () => {
 
 test('a removal and a restore both survive another upload of the same zip', { timeout: 300_000 }, () => {
   const crux = idWhere(`c.path LIKE '%titlem_sands1_crux'`)
+  const catalyst = idWhere(`c.path LIKE '%prefix_lilith_catalyst'`)
+  getDb()
+    .prepare(
+      `INSERT INTO corrections (candidate_id, removed, dedupe_reason) VALUES (?, 1, ?)
+       ON CONFLICT(candidate_id) DO UPDATE SET removed = 1, dedupe_reason = excluded.dedupe_reason`,
+    )
+    .run(catalyst, 'Prefix or leftover title. Not its own item.')
   removeCandidate(crux)
   importExtract(ZIP)
   assert.equal(removedWhere(`c.path LIKE '%titlem_sands1_crux'`), 1)
+  assert.equal(removedWhere(`c.path LIKE '%prefix_lilith_catalyst'`), 0)
+  assert.equal(summarize().classMods, 46)
   restoreCandidate(crux)
   const dome = idWhere(`c.path LIKE '%dlc2_pawn_balance_bonehead'`, false)
   restoreCandidate(dome)
   importExtract(ZIP)
   assert.equal(removedWhere(`c.path LIKE '%titlem_sands1_crux'`), 0)
   assert.equal(removedWhere(`c.path LIKE '%dlc2_pawn_balance_bonehead'`), 0)
-  assert.equal(summarize().candidates, 1011)
+  assert.equal(summarize().candidates, 1038)
 })
 
 test('a snapshot that fails its check leaves the store, and confirm replaces it', () => {
@@ -1133,6 +1175,77 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
   assert.match(shieldSql.sql, /borderlands\/shields\/healing-shield\.png/)
   assert.match(shieldSql.sql, /'tediore'/)
   assert.doesNotMatch(shieldSql.sql, /item_elements/)
+
+  const transfusion = idWhere(`c.path LIKE '%title_transfusion'`)
+  const fireball = idWhere(`c.path LIKE '%title_fireball'`)
+  const phoenix = idWhere(`c.path LIKE '%lilith.shock_level_1'`)
+  const lilithMod = idWhere(`c.path LIKE '%prefix_lilith_catalyst'`)
+  assert.equal(researchView(transfusion).subtype, 'transfusion')
+  assert.equal(researchView(fireball).subtype, 'eridian-weapon')
+  assert.equal(researchView(phoenix).characterId, 'lilith')
+  assert.equal(researchView(lilithMod).characterId, 'lilith')
+  assert.equal(researchView(lilithMod).subtype, null)
+  saveDraft(transfusion, { summary: 'Transfusion restores health on a hit.', description: 'The burst heals the thrower.' })
+  approveDraft(transfusion)
+  const grenadeSql = migrationView(transfusion, { catalogue: { ...empty, subtypeId: 'transfusion' } })
+  assert.match(grenadeSql.sql, /'grenade-mod', 'transfusion', NULL/)
+  assert.match(grenadeSql.sql, /borderlands\/grenade-mods\/transfusion\.png/)
+  saveDraft(fireball, { summary: 'Fireball is an Eridian weapon.', description: 'It recharges instead of using a magazine.' })
+  approveDraft(fireball)
+  const fireSql = migrationView(fireball, { catalogue: { ...empty, subtypeId: 'eridian-weapon' } })
+  assert.match(fireSql.sql, /'weapon', 'eridian-weapon', NULL/)
+  assert.match(fireSql.sql, /borderlands\/weapons\/fireball\.png/)
+  saveDraft(phoenix, { summary: 'Shock Phoenix arms Lilith with lightning.', description: 'It is worn, not fired.', element: 'Shock' })
+  approveDraft(phoenix)
+  const phoenixSql = migrationView(phoenix, { catalogue: { ...empty, subtypeId: null, elementId: 'shock' } })
+  assert.match(phoenixSql.sql, /'artifact', NULL, 'lilith'/)
+  assert.match(phoenixSql.sql, /borderlands\/artifacts\/lilith-shock\.png/)
+  saveDraft(lilithMod, { summary: 'A class mod for Lilith.', description: 'It changes her skills.' })
+  approveDraft(lilithMod)
+  const modSql = migrationView(lilithMod, { catalogue: { ...empty, subtypeId: null } })
+  assert.match(modSql.sql, /'class-mod', NULL, 'lilith'/)
+  assert.match(modSql.sql, /borderlands\/class-mods\/catalyst\.png/)
+  let phoenixPrompt = ''
+  await findPages(phoenix, async (_purpose, text) => {
+    phoenixPrompt = text
+    return {
+      model: 'claude-sonnet-5-5',
+      reply: JSON.stringify({
+        wiki: [
+          'https://borderlands.fandom.com/wiki/Artifact',
+          'https://borderlands.fandom.com/wiki/Phasewalk',
+        ],
+        lootlemon: ['https://www.lootlemon.com/skill/phasewalk-lilith'],
+      }),
+    }
+  })
+  assert.match(phoenixPrompt, /Phasewalk/)
+  assert.match(phoenixPrompt, /phasewalk-lilith/)
+  assert.match(phoenixPrompt, /elemental-damage page/)
+  const phoenixView = researchView(phoenix)
+  const skillPage = phoenixView.sources.find((row) => row.url.includes('/skill/phasewalk-lilith'))
+  assert.ok(skillPage)
+  const fetchedSkill = await fetchItemSource(skillPage.id, {
+    page: async () => ({
+      text: 'BORDERLANDS 1\nWeapons\nBORDERLANDS 1\nPhasewalk\nLilith phasewalk deals shock damage.',
+      etag: null,
+      lastModified: null,
+    }),
+  })
+  assert.equal(fetchedSkill.sources.find((row) => row.id === skillPage.id)?.fact, 'Phasewalk')
+  unapproveDraft(phoenix)
+  let draftPrompt = ''
+  await writeDraft(phoenix, async (_purpose, text) => {
+    draftPrompt = text
+    return {
+      model: 'claude-sonnet-5-5',
+      reply: '{"summary":"Lilith\'s Shock artifact makes Phasewalk deal shock damage.","description":"The skill keeps that element.","notes":""}',
+    }
+  })
+  assert.match(draftPrompt, /Lilith's Shock artifact/)
+  assert.match(draftPrompt, /Phasewalk/)
+  assert.match(draftPrompt, /fetched for this item/)
+  assert.match(draftPrompt, /Leave out the parts about other characters/)
 })
 
 function fakeDocker(sql: string, migrationsDir: string, fail: boolean) {

@@ -19,12 +19,60 @@ export function researchView(candidateId: string): ResearchView {
     name: item.name,
     itemType: item.itemType,
     subtype: item.subtype,
+    characterId: item.characterId,
     sources,
     shared,
     scopes,
     draft: showDraft(readDraft(item.id)),
     canWrite: sources.some((row) => !row.rejected && row.via === 'fetch'),
   }
+}
+
+const ACTION_SKILL: Record<string, { name: string; who: string; wiki?: string; lootlemon?: string }> = {
+  lilith: {
+    name: 'Phasewalk',
+    who: 'Lilith',
+    wiki: 'https://borderlands.fandom.com/wiki/Phasewalk',
+    lootlemon: 'https://www.lootlemon.com/skill/phasewalk-lilith',
+  },
+  roland: { name: 'Scorpio', who: 'Roland' },
+  mordecai: { name: 'Bloodwing', who: 'Mordecai' },
+  brick: { name: 'Berserk', who: 'Brick' },
+}
+
+function draftFocus(item: { itemType: string; name: string; characterId: string | null }): string[] {
+  if (item.itemType !== 'artifact' || !item.characterId) return []
+  const skill = ACTION_SKILL[item.characterId]
+  if (!skill) return []
+  return [
+    `This row is ${skill.who}'s ${item.name} artifact. It changes ${skill.name}, ${skill.who}'s action skill.`,
+    `From each fetched page, keep what is true of ${skill.who}'s ${item.name} artifact and of ${skill.name}. Leave out the parts about other characters or other elements.`,
+  ]
+}
+
+function captureExpect(url: string, item: { name: string; itemType: string; characterId: string | null }): string {
+  if (pageNames(url, item.name)) return item.name
+  if (item.itemType === 'artifact' && item.characterId && url.includes('/skill/')) {
+    const skill = ACTION_SKILL[item.characterId]
+    if (skill && pageNames(url, skill.name)) return skill.name
+  }
+  return ''
+}
+
+function artifactLines(item: { itemType: string; characterId: string | null }): string[] {
+  if (item.itemType !== 'artifact' || !item.characterId) return []
+  const skill = ACTION_SKILL[item.characterId]
+  if (!skill) return []
+  const lines = [
+    `This artifact improves ${skill.name}, ${skill.who}'s action skill. Include that skill's wiki page and its LootLemon skill page.`,
+  ]
+  if (skill.wiki) lines.push(`The action skill wiki page is ${skill.wiki}.`)
+  if (skill.lootlemon) lines.push(`The action skill LootLemon page is ${skill.lootlemon}.`)
+  lines.push(
+    'Keep an overview of Borderlands 1 artifacts when you find one.',
+    'Do not return an elemental-damage page, a skill-tree page, or a page that only shares the artifact name.',
+  )
+  return lines
 }
 
 export async function findPages(candidateId: string, replyWith?: AgentReply): Promise<ResearchView> {
@@ -40,7 +88,10 @@ export async function findPages(candidateId: string, replyWith?: AgentReply): Pr
       'Return every useful page, up to six from each site.',
       'Return JSON only, with no markdown:',
       `{"wiki":["https://borderlands.fandom.com/wiki/Page"],"lootlemon":["https://www.lootlemon.com${item.pilot.lootlemon}slug"]}`,
-      `Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be ${item.pilot.noun} pages on www.lootlemon.com.`,
+      item.itemType === 'artifact'
+        ? 'Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be an artifact page or that action skill page on www.lootlemon.com.'
+        : `Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be ${item.pilot.noun} pages on www.lootlemon.com.`,
+      ...artifactLines(item),
       'Use an empty list when you cannot find a useful page. Do not invent a URL. Do not return a search page.',
     ].join('\n'),
     replyWith,
@@ -111,8 +162,8 @@ export async function fetchItemSource(sourceId: string, readers: SourceReaders =
   const source = mustSource(sourceId)
   const owner = source.candidateId ?? viewer(viewerId)
   try {
-    const name = source.candidateId ? subject(source.candidateId).name : ''
-    const stored = await storePageCapture(source.id, source.site, source.url, readers, pageNames(source.url, name) ? name : '')
+    const item = source.candidateId ? subject(source.candidateId) : null
+    const stored = await storePageCapture(source.id, source.site, source.url, readers, item ? captureExpect(source.url, item) : '')
     writeSource({
       ...source,
       fact: stored.fact,
@@ -136,6 +187,7 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
   const view = researchView(candidateId)
   if (view.draft?.approved) throw new Error('This draft is approved. A new proposal will not replace it.')
   if (!view.canWrite) throw new Error('Fetch a saved page before writing the draft.')
+  const item = subject(view.candidateId)
   const records = recordText(view.candidateId)
   const evidence = [
     ...view.sources.filter((row) => !row.rejected && row.via),
@@ -144,7 +196,10 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
   const { model, reply } = await ask(
     'draft',
     [
-      `Write the catalogue draft for the Borderlands 1 ${subject(view.candidateId).pilot.noun} ${view.name}.`,
+      `Write the catalogue draft for the Borderlands 1 ${item.pilot.noun} ${view.name}.`,
+      ...draftFocus(item),
+      'Every source below was fetched for this item. Use each one. A heading, a site section, or a fact label is not a reason to skip a page.',
+      'A page may also cover other things. Keep the parts that are about this item.',
       'Use British spelling. Write sentences that belong to this catalogue.',
       'Do not copy a sentence from the sources. Do not quote the wiki or LootLemon.',
       'Leave a field empty when the evidence does not support it.',
@@ -236,6 +291,7 @@ type Subject = {
   path: string
   itemType: string
   subtype: string | null
+  characterId: string | null
   pilot: Pilot
 }
 
@@ -243,6 +299,7 @@ function subject(candidateId: string): Subject {
   const row = getDb()
     .prepare(
       `SELECT c.id AS id, c.name AS name, c.path AS path, c.item_type AS itemType, c.subtype AS subtype,
+              c.character_id AS characterId, r.character_set AS characterSet, r.character_id AS overrideCharacter,
               r.type_set AS typeSet, r.item_type AS overrideType, r.subtype AS overrideSubtype
        FROM candidates c
        LEFT JOIN corrections r ON r.candidate_id = c.id
@@ -255,20 +312,24 @@ function subject(candidateId: string): Subject {
         path: string
         itemType: string | null
         subtype: string | null
+        characterId: string | null
+        characterSet: number | bigint | null
+        overrideCharacter: string | null
         typeSet: number | bigint | null
         overrideType: string | null
         overrideSubtype: string | null
       }
     | undefined
   const pilot = row ? pilotForPath(row.path) : null
-  if (!row || !pilot) throw new Error('Find pages is only on Hellfire, The Clipper, and the Healing Shield in this pass.')
+  if (!row || !pilot) throw new Error('Find pages is only on Hellfire, The Clipper, the Healing Shield, Transfusion, Fireball, Shock, and Catalyst in this pass.')
   const corrected = Number(row.typeSet ?? 0) === 1
   return {
     id: row.id,
     name: row.name,
     path: row.path,
-    itemType: (corrected ? row.overrideType : row.itemType) || pilot.noun,
+    itemType: (corrected ? row.overrideType : row.itemType) || pilot.itemType,
     subtype: (corrected ? row.overrideSubtype : row.subtype) ?? pilot.subtype,
+    characterId: Number(row.characterSet ?? 0) === 1 ? row.overrideCharacter : row.characterId,
     pilot,
   }
 }
@@ -358,7 +419,9 @@ function acceptUrl(site: SourceSite, value: unknown): { site: SourceSite; url: s
   if (
     site === 'lootlemon' &&
     (url.hostname === 'www.lootlemon.com' || url.hostname === 'lootlemon.com') &&
-    (url.pathname.startsWith('/weapon/') || url.pathname.startsWith('/shield/')) &&
+    ['/weapon/', '/shield/', '/grenade-mod/', '/grenade/', '/class-mod/', '/artifact/', '/skill/'].some((prefix) =>
+      url.pathname.startsWith(prefix),
+    ) &&
     url.pathname.length > 8
   ) {
     return { site, url: url.toString() }
