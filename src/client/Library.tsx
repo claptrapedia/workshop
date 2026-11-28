@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { Detail } from './Detail.tsx'
 import { mono } from './theme.ts'
+import { pilotForPath } from '../shared/pilots.ts'
 import type { CandidateList, GroupNode } from '../shared/types.ts'
 
 export function Library({ removed, onChanged }: { removed: boolean; onChanged: () => void }) {
@@ -162,7 +163,7 @@ export function Library({ removed, onChanged }: { removed: boolean; onChanged: (
       </Box>
       <Box
         sx={{
-          width: /titlem_maliwan1_hellfire/i.test(list.rows.find((row) => row.id === selected)?.path ?? '') ? 860 : 420,
+          width: pilotForPath(list.rows.find((row) => row.id === selected)?.path ?? '') ? 860 : 420,
           flexShrink: 0,
           borderLeft: 1,
           borderColor: 'divider',

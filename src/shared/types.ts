@@ -34,6 +34,7 @@ export type WeaponDraft = {
   name: string
   summary: string
   description: string
+  notes: string
   manufacturer: string
   element: string
   rarity: string
@@ -45,11 +46,27 @@ export type WeaponDraft = {
 export type ResearchView = {
   candidateId: string
   name: string
+  itemType: string
+  subtype: string | null
   sources: ItemSource[]
   shared: ItemSource[]
   scopes: SourceScope[]
   draft: WeaponDraft | null
   canWrite: boolean
+}
+
+export type MigrationView = {
+  candidateId: string
+  databaseDir: string
+  destination: string
+  filename: string
+  sql: string
+  notes: string[]
+  queued: boolean
+  tested: boolean
+  changed: boolean
+  exportedPath: string | null
+  result: string | null
 }
 
 export type SourceProof = {

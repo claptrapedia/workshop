@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -13,7 +13,7 @@ const ZIP = '/Users/keogh/Sites/claptrapedia/extractions/borderlands1e/extract-2
 const { classify, familyLabel } = await import('./classify.ts')
 const { decideDrops } = await import('./dedupe.ts')
 const { importExtract, storeIsReady } = await import('./extract.ts')
-const { candidateDetail, listCandidates, removeCandidate, restoreCandidate, summarize } = await import('./library.ts')
+const { candidateDetail, listCandidates, removeCandidate, restoreCandidate, saveImage, summarize } = await import('./library.ts')
 const { getDb } = await import('./db.ts')
 const { dataDir, imgDir } = await import('./paths.ts')
 const { acceptsReset, confirmSnapshot, exportSnapshot, resetStore, stageSnapshot } = await import('./snapshot.ts')
@@ -31,7 +31,9 @@ const {
   unapproveDraft,
   writeDraft,
 } = await import('./research.ts')
-const { captureText, fetchSource, listSources, lootlemonFact, wikiFact } = await import('./sources.ts')
+const { captureText, fetchSource, listSources, lootlemonFact, storePageCapture, wikiFact } = await import('./sources.ts')
+const { applyLocally, exportMigration, migrationView, queueMigration, testMigration } = await import('./migrate.ts')
+const { exportLabel } = await import('../client/export-label.ts')
 
 type Member = {
   id: string
@@ -453,6 +455,43 @@ test('a LootLemon fetch stores the rendered parts and ignores the page shell', a
   assert.match(empty.error ?? '', /no Hellfire article/)
   assert.match(captureText(row.id), /Body_1/)
   await assert.rejects(fetchSource('missing'), /Unknown source/)
+
+  const clipper = await storePageCapture(
+    'src-clipper',
+    'lootlemon',
+    'https://www.lootlemon.com/weapon/the-clipper-bl1',
+    {
+      page: async () => ({
+        text: 'Support\nBORDERLANDS 1\nThe Clipper\nWeapon Type\nRepeater Pistol\nBody_1\nBarrel_2\nWe value your privacy',
+        etag: null,
+        lastModified: null,
+      }),
+    },
+    'The Clipper',
+  )
+  assert.match(clipper.fact, /Body_1/)
+  assert.match(captureText('src-clipper'), /The Clipper/)
+  assert.doesNotMatch(captureText('src-clipper'), /privacy/)
+  await assert.rejects(
+    storePageCapture('src-clipper', 'lootlemon', 'https://www.lootlemon.com/weapon/the-clipper-bl1', {
+      page: async () => ({ text: RENDERED, etag: null, lastModified: null }),
+    }, 'The Clipper'),
+    /no The Clipper article/,
+  )
+  const shield = await storePageCapture(
+    'src-healing-shield',
+    'lootlemon',
+    'https://www.lootlemon.com/shield/healing-shield-bl1',
+    {
+      page: async () => ({
+        text: 'Support\nBORDERLANDS 1\nHealing Shield\nCapacity\n478\nWe value your privacy',
+        etag: null,
+        lastModified: null,
+      }),
+    },
+    'Healing Shield',
+  )
+  assert.equal(shield.fact, 'Healing Shield')
 })
 
 test('a page search may use the web and a draft may not', () => {
@@ -567,6 +606,7 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
   )
 
   const summary = 'Hellfire is a Maliwan submachine gun that sets targets alight.'
+  const notes = 'A target that is already burning can ignore the next burst.'
   let prompt = ''
   const drafted = await writeDraft(hellfire, async (_purpose, text) => {
     prompt = text
@@ -575,6 +615,7 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
       reply: JSON.stringify({
         summary,
         description: 'The fire burst is part of the shot. It favours heat over a large magazine.',
+        notes,
         manufacturer: 'Maliwan',
         element: 'Incendiary',
         rarity: '',
@@ -583,11 +624,13 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
     }
   })
   assert.match(prompt, /British spelling/)
+  assert.match(prompt, /Leave notes empty/)
   assert.match(prompt, /manufacturer = Maliwan/)
   assert.match(prompt, /fire element/)
   assert.match(prompt, /shared as element incendiary/)
   assert.doesNotMatch(prompt, /lootlemon\.com\/weapon\/hellfire-bl1/)
   assert.equal(drafted.draft?.summary, summary)
+  assert.equal(drafted.draft?.notes, notes)
   assert.equal(drafted.draft?.model, 'claude-sonnet-5-5')
   assert.equal(drafted.draft?.approved, false)
 
@@ -606,9 +649,473 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
   assert.equal(edited.draft?.approved, true)
   const withdrawn = unapproveDraft(hellfire)
   assert.equal(withdrawn.draft?.summary, summary)
+  assert.equal(withdrawn.draft?.notes, notes)
   assert.equal(withdrawn.draft?.approved, false)
   assert.equal(researchView(hellfire).draft?.summary, summary)
 })
+
+test('an approved Hellfire migration is tested on 5433 and exported without touching 5432', async () => {
+  const realMigrations = '/Users/keogh/Sites/claptrapedia/database/db/migrations'
+  const before = readdirSync(realMigrations).sort()
+  const databaseDir = mkdtempSync(path.join(tmpdir(), 'workshop-db-'))
+  const siteDir = mkdtempSync(path.join(tmpdir(), 'workshop-site-'))
+  const migrationsDir = path.join(databaseDir, 'db', 'migrations')
+  mkdirSync(path.join(databaseDir, 'node_modules', '.bin'), { recursive: true })
+  mkdirSync(migrationsDir, { recursive: true })
+  writeFileSync(path.join(databaseDir, 'db', 'schema.sql'), '-- schema\n')
+  writeFileSync(path.join(migrationsDir, '20261125142612_DATA_base.sql'), '-- migrate:up\n\n-- migrate:down\n')
+  writeFileSync(path.join(databaseDir, 'node_modules', '.bin', 'dbmate'), '')
+  mkdirSync(path.join(databaseDir, 'scripts'), { recursive: true })
+  writeFileSync(path.join(databaseDir, 'scripts', 'migrate.js'), '')
+  process.env.CLAPTRAPEDIA_DATABASE_DIR = databaseDir
+  process.env.CLAPTRAPEDIA_SITE_DIR = siteDir
+  process.env.CLAPTRAPEDIA_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5432/claptrapedia'
+  process.env.CLAPTRAPEDIA_TEST_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5433/claptrapedia'
+
+  const hellfire = idWhere(`c.path LIKE '%titlem_maliwan1_hellfire'`)
+  const crux = idWhere(`c.path LIKE '%titlem_sands1_crux'`)
+  const summary = 'Hellfire is a Maliwan submachine gun that sets targets alight.'
+  const description = "It's the fire gun."
+  const notes = 'A target that is already burning can ignore the next burst.'
+  const wiki = 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)'
+  const empty = {
+    item: null,
+    manufacturerId: 'maliwan',
+    elementId: 'incendiary',
+    rarityId: 'legendary',
+    subtypeId: 'smg',
+    manufacturers: [] as string[],
+    elements: [] as string[],
+    rarities: [] as string[],
+    references: [] as string[],
+    imagePath: null as string | null,
+  }
+
+  assert.throws(() => migrationView(crux), /only on Hellfire/)
+  assert.throws(() => migrationView(hellfire), /Approve the draft/)
+  saveDraft(hellfire, { summary, description, notes, manufacturer: 'Maliwan', element: 'Incendiary', rarity: 'Legendary', damage: '20–359' })
+  approveDraft(hellfire)
+  saveDraft(hellfire, { summary: 'one\ntwo' })
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), /one line/)
+  saveDraft(hellfire, { summary: '   ' })
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), /one-line summary/)
+  saveDraft(hellfire, { summary })
+
+  const loot = researchView(hellfire).sources.find((row) => row.site === 'lootlemon')
+  assert.ok(loot)
+  rejectSource(loot.id)
+  assert.doesNotMatch(migrationView(hellfire, { catalogue: empty }).sql, /lootlemon/)
+  restoreSource(loot.id)
+
+  const preview = migrationView(hellfire, { catalogue: empty })
+  assert.equal(preview.databaseDir, databaseDir)
+  assert.match(preview.filename, /^\d{14}_DATA_bl1_hellfire\.sql$/)
+  assert.equal(preview.destination, path.join(migrationsDir, preview.filename))
+  assert.equal(preview.changed, true)
+  assert.match(preview.sql, /^-- migrate:up\n/)
+  const down = preview.sql.split('-- migrate:down\n')[1] ?? ''
+  assert.ok(down.indexOf('item_references') < down.indexOf('item_images'))
+  assert.ok(down.indexOf('item_images') < down.indexOf('item_rarities'))
+  assert.ok(down.indexOf('item_rarities') < down.indexOf('item_elements'))
+  assert.ok(down.indexOf('item_elements') < down.indexOf('item_manufacturers'))
+  assert.ok(down.indexOf('item_manufacturers') < down.indexOf('DELETE FROM catalogue.items'))
+  assert.match(down, /DELETE FROM catalogue\.item_references WHERE "item_id" = 'hellfire' AND "game_id" = 'borderlands' AND "url" = 'https:\/\/www\.lootlemon\.com\/weapon\/hellfire-bl1'/)
+  assert.match(down, /DELETE FROM catalogue\.items WHERE "id" = 'hellfire' AND "game_id" = 'borderlands'/)
+  assert.match(preview.sql, /'hellfire', 'borderlands', NULL, 'hellfire', 'HellFire', 'weapon', 'smg', NULL, FALSE, NULL, NULL/)
+  assert.match(preview.sql, /It''s the fire gun/)
+  assert.match(preview.sql, /"notes"/)
+  assert.match(preview.sql, /already burning can ignore the next burst/)
+  assert.match(preview.sql, /item_manufacturers/)
+  assert.match(preview.sql, /'maliwan'/)
+  assert.match(preview.sql, /item_elements/)
+  assert.match(preview.sql, /'incendiary'/)
+  assert.match(preview.sql, /item_rarities/)
+  assert.match(preview.sql, /'legendary'/)
+  assert.match(preview.sql, /'borderlands\/weapons\/hellfire\.png'/)
+  assert.match(preview.sql, /ON CONFLICT \("item_id", "game_id", "kind"\) DO NOTHING/)
+  assert.match(preview.sql, new RegExp(wiki.replace(/[()]/g, '\\$&')))
+  assert.match(preview.sql, /lootlemon\.com\/weapon\/hellfire-bl1/)
+  assert.doesNotMatch(preview.sql, /wiki\/Incendiary/)
+  assert.doesNotMatch(preview.sql, /item_rolls|item_stat_ranges|_STRUC_/)
+  assert.match(preview.notes.join('\n'), /Damage stays off this migration/)
+  assert.equal(preview.queued, false)
+  assert.equal(preview.tested, false)
+
+  const unknown = migrationView(hellfire, { catalogue: { ...empty, manufacturerId: null } })
+  assert.match(unknown.notes.join('\n'), /Manufacturer “Maliwan” is not a catalogue id/)
+  assert.doesNotMatch(unknown.sql, /item_manufacturers/)
+  assert.throws(() => migrationView(hellfire, { catalogue: { ...empty, subtypeId: null } }), /subtype smg/)
+
+  const published = migrationView(hellfire, {
+    catalogue: {
+      ...empty,
+      item: {
+        dlc_id: null,
+        slug: 'hellfire',
+        name: 'HellFire',
+        item_type_id: 'weapon',
+        subtype_id: 'smg',
+        character_id: null,
+        plain: false,
+        projectile_min: null,
+        projectile_max: null,
+        summary: 'Published line.',
+        description,
+        notes,
+      },
+      manufacturers: ['maliwan'],
+      elements: ['incendiary'],
+      rarities: ['legendary'],
+      references: [wiki],
+      imagePath: 'borderlands/weapons/other.png',
+    },
+  })
+  assert.match(published.sql, /ON CONFLICT \("id", "game_id"\) DO UPDATE SET\n  "summary" = EXCLUDED\."summary";/)
+  assert.doesNotMatch(published.sql, /"name" = EXCLUDED|"description" = EXCLUDED|item_manufacturers|item_elements|item_rarities/)
+  assert.doesNotMatch(published.sql, /Hellfire_\(Borderlands\)/)
+  assert.match(published.sql, /lootlemon\.com\/weapon\/hellfire-bl1/)
+  assert.match(published.sql, /ON CONFLICT \("item_id", "game_id", "kind"\) DO UPDATE SET\n  "path" = EXCLUDED\."path"/)
+  const publishedDown = published.sql.split('-- migrate:down\n')[1] ?? ''
+  assert.match(publishedDown, /UPDATE catalogue\.items SET\n  "summary" = 'Published line\.'/)
+  assert.doesNotMatch(publishedDown, /DELETE FROM catalogue\.items/)
+  assert.match(publishedDown, /UPDATE catalogue\.item_images SET\n  "path" = 'borderlands\/weapons\/other\.png'/)
+
+  const appliedFile = '20261127200359_DATA_bl1_hellfire.sql'
+  writeFileSync(path.join(migrationsDir, appliedFile), '-- already applied\n')
+  const settled = {
+    ...empty,
+    item: {
+      dlc_id: null,
+      slug: 'hellfire',
+      name: 'HellFire',
+      item_type_id: 'weapon',
+      subtype_id: 'smg',
+      character_id: null,
+      plain: false,
+      projectile_min: null,
+      projectile_max: null,
+      summary,
+      description,
+      notes,
+    },
+    manufacturers: ['maliwan'],
+    elements: ['incendiary'],
+    rarities: ['legendary'],
+    references: [wiki, 'https://www.lootlemon.com/weapon/hellfire-bl1'],
+    imagePath: 'borderlands/weapons/hellfire.png',
+  }
+  const same = migrationView(hellfire, { catalogue: settled })
+  assert.equal(same.changed, false)
+  assert.equal(same.filename, appliedFile)
+  assert.match(same.notes.join('\n'), /changes nothing/)
+  assert.doesNotMatch(same.sql, /DO UPDATE|DELETE FROM/)
+  assert.throws(() => exportMigration(hellfire, { catalogue: settled }), /changes nothing/)
+  rmSync(path.join(migrationsDir, appliedFile))
+
+  const failing = fakeDocker(preview.sql, migrationsDir, true)
+  await assert.rejects(testMigration(hellfire, { catalogue: empty, exec: failing.exec }), /queue before testing/)
+  assert.equal(failing.calls.length, 0)
+  const queued = queueMigration(hellfire, { catalogue: empty })
+  assert.equal(queued.queued, true)
+  await assert.rejects(
+    testMigration(hellfire, { catalogue: empty, exec: failing.exec }),
+    /violates foreign key constraint/,
+  )
+  assert.equal(failing.seen, preview.sql)
+  assert.equal(existsSync(failing.dir), false)
+  assert.equal(readdirSync(migrationsDir).some((name) => name.includes('hellfire')), false)
+  assert.equal(migrationView(hellfire, { catalogue: empty }).tested, false)
+  assert.ok(getDb().prepare('SELECT id FROM queue WHERE id = ?').get(hellfire))
+  assert.ok(postgresUrls(failing.calls).every((url) => url.includes('127.0.0.1:5433') && !url.includes(':5432/')))
+  assert.ok(failing.calls.some((parts) => parts.includes('claptrapedia-postgres:17.2')))
+  assert.ok(failing.calls.some((parts) => parts.includes('127.0.0.1:5433:5432')))
+  assert.ok(failing.calls.some((parts) => parts.includes('--no-dump-schema') && parts.at(-1) === 'up'))
+  assert.ok(failing.calls.some((parts) => parts[1] === 'rm' && parts.includes('claptrapedia-workshop-test')))
+  assert.equal(failing.calls.filter((parts) => parts[1] === 'exec' && parts[2] === 'claptrapedia').length, 0)
+
+  const passing = fakeDocker(preview.sql, migrationsDir, false)
+  const tested = await testMigration(hellfire, { catalogue: empty, exec: passing.exec })
+  assert.equal(passing.seen, preview.sql)
+  assert.equal(existsSync(passing.dir), false)
+  assert.equal(tested.tested, true)
+  assert.match(tested.result ?? '', /"manufacturer"\s*:\s*"maliwan"/)
+  assert.equal(readdirSync(migrationsDir).some((name) => name.includes('hellfire')), false)
+  assert.ok(postgresUrls(passing.calls).every((url) => url.includes('127.0.0.1:5433') && !url.includes(':5432/')))
+
+  const destination = path.join(migrationsDir, tested.filename)
+  writeFileSync(destination, 'stub')
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), new RegExp(`already in ${destination}`))
+  assert.equal(readFileSync(destination, 'utf8'), 'stub')
+  rmSync(destination)
+  const extra = path.join(migrationsDir, '20261127100000_DATA_extra.sql')
+  writeFileSync(extra, '-- migrate:up\n\n-- migrate:down\n')
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), /needs a new test/)
+  rmSync(extra)
+
+  const exported = exportMigration(hellfire, { catalogue: empty })
+  assert.equal(readFileSync(destination, 'utf8'), preview.sql)
+  assert.equal(exported.exportedPath, destination)
+  assert.equal(exported.queued, false)
+  assert.ok(
+    readFileSync(path.join(imgDir, 'borderlands/weapons/hellfire.png')).equals(
+      readFileSync(path.join(siteDir, 'public/img/borderlands/weapons/hellfire.png')),
+    ),
+  )
+  assert.equal(getDb().prepare('SELECT id FROM queue WHERE id = ?').get(hellfire), undefined)
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), new RegExp(`already in ${destination}`))
+  assert.equal(readFileSync(destination, 'utf8'), preview.sql)
+  rmSync(destination)
+  const removed = migrationView(hellfire, { catalogue: empty })
+  assert.equal(removed.exportedPath, null)
+  assert.equal(exportLabel(removed, ''), 'Export')
+  const rewritten = exportMigration(hellfire, { catalogue: empty })
+  assert.equal(rewritten.exportedPath, destination)
+  assert.equal(readFileSync(destination, 'utf8'), preview.sql)
+  const stored = getDb().prepare('SELECT body FROM export_history WHERE id = ?').get(`test:${hellfire}`) as { body: string }
+  const forgotten = JSON.parse(stored.body) as { sql: string; exportedPath: string | null; exportedAt: string | null }
+  forgotten.sql = '-- stale\n'
+  forgotten.exportedPath = null
+  forgotten.exportedAt = null
+  getDb().prepare('UPDATE export_history SET body = ? WHERE id = ?').run(JSON.stringify(forgotten), `test:${hellfire}`)
+  const found = migrationView(hellfire, { catalogue: empty })
+  assert.equal(found.filename, tested.filename)
+  assert.equal(found.exportedPath, destination)
+  assert.equal(exportLabel(found, ''), `Already written to ${tested.filename}`)
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), new RegExp(`already in ${destination}`))
+
+  saveDraft(hellfire, { summary: 'A later sentence.' })
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), new RegExp(`already in ${destination}`))
+  assert.equal(migrationView(hellfire, { catalogue: empty }).exportedPath, destination)
+  assert.equal(exportLabel(migrationView(hellfire, { catalogue: empty }), ''), `Already written to ${tested.filename}`)
+  rmSync(destination)
+  const cleared = migrationView(hellfire, { catalogue: empty })
+  assert.equal(cleared.exportedPath, null)
+  assert.equal(exportLabel(cleared, ''), 'Test before export')
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), /needs a new test/)
+  saveImage(hellfire, { mode: 'none' })
+  const bare = migrationView(hellfire, { catalogue: empty })
+  assert.match(bare.notes.join('\n'), /No card image is selected/)
+  assert.doesNotMatch(bare.sql, /item_images/)
+  saveImage(hellfire, { mode: 'auto' })
+
+  const applied: { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv }[] = []
+  const output = applyLocally({
+    exec: (command, args, options) => {
+      applied.push({ command, args, cwd: options?.cwd, env: options?.env })
+      return 'Applied one migration.\n'
+    },
+  })
+  assert.equal(output, 'Applied one migration.')
+  assert.equal(applied.length, 1)
+  assert.equal(applied[0]?.command, process.execPath)
+  assert.deepEqual(applied[0]?.args, [path.join(databaseDir, 'scripts', 'migrate.js'), 'migrate'])
+  assert.equal(applied[0]?.cwd, databaseDir)
+  assert.match(applied[0]?.env?.DATABASE_URL ?? '', /127\.0\.0\.1:5432\/claptrapedia\?sslmode=disable/)
+  assert.match(applied[0]?.env?.PATH ?? '', new RegExp(path.join(databaseDir, 'node_modules', '.bin').replaceAll('/', '\\/')))
+
+  delete process.env.CLAPTRAPEDIA_DATABASE_DIR
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), /CLAPTRAPEDIA_DATABASE_DIR is not set/)
+  process.env.CLAPTRAPEDIA_DATABASE_DIR = databaseDir
+  process.env.CLAPTRAPEDIA_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5434/claptrapedia'
+  assert.throws(() => applyLocally({ exec: () => '' }), /CLAPTRAPEDIA_DATABASE_URL must point at 127\.0\.0\.1:5432/)
+  process.env.CLAPTRAPEDIA_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5432/claptrapedia'
+  process.env.CLAPTRAPEDIA_TEST_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5432/claptrapedia'
+  await assert.rejects(testMigration(hellfire, { catalogue: empty, exec: () => '' }), /CLAPTRAPEDIA_TEST_DATABASE_URL must point at 127\.0\.0\.1:5433/)
+  process.env.CLAPTRAPEDIA_TEST_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5433/claptrapedia'
+
+  const missing = mkdtempSync(path.join(tmpdir(), 'workshop-missing-'))
+  process.env.CLAPTRAPEDIA_DATABASE_DIR = missing
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), new RegExp(`migrations directory is missing: ${missing}/db/migrations`))
+  mkdirSync(path.join(missing, 'db', 'migrations'), { recursive: true })
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), new RegExp(`db/schema.sql is missing: ${missing}/db/schema.sql`))
+  writeFileSync(path.join(missing, 'db', 'schema.sql'), '-- schema\n')
+  assert.throws(() => migrationView(hellfire, { catalogue: empty }), new RegExp(`dbmate is missing: ${missing}/node_modules/.bin/dbmate`))
+  assert.deepEqual(readdirSync(realMigrations).sort(), before)
+})
+
+test('an applied Hellfire migration stays put unless the SQL changes', async () => {
+  const databaseDir = mkdtempSync(path.join(tmpdir(), 'workshop-applied-'))
+  const siteDir = mkdtempSync(path.join(tmpdir(), 'workshop-applied-site-'))
+  const migrationsDir = path.join(databaseDir, 'db', 'migrations')
+  mkdirSync(path.join(databaseDir, 'node_modules', '.bin'), { recursive: true })
+  mkdirSync(migrationsDir, { recursive: true })
+  writeFileSync(path.join(databaseDir, 'db', 'schema.sql'), '-- schema\n')
+  writeFileSync(path.join(migrationsDir, '20261125142612_DATA_base.sql'), '-- migrate:up\n\n-- migrate:down\n')
+  mkdirSync(path.join(databaseDir, 'scripts'), { recursive: true })
+  writeFileSync(path.join(databaseDir, 'node_modules', '.bin', 'dbmate'), '')
+  writeFileSync(path.join(databaseDir, 'scripts', 'migrate.js'), '')
+  process.env.CLAPTRAPEDIA_DATABASE_DIR = databaseDir
+  process.env.CLAPTRAPEDIA_SITE_DIR = siteDir
+  process.env.CLAPTRAPEDIA_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5432/claptrapedia'
+  process.env.CLAPTRAPEDIA_TEST_DATABASE_URL = 'postgres://claptrapedia:claptrapedia@127.0.0.1:5433/claptrapedia'
+
+  const hellfire = idWhere(`c.path LIKE '%titlem_maliwan1_hellfire'`)
+  const summary = 'Hellfire is a Maliwan submachine gun that sets targets alight.'
+  const description = "It's the fire gun."
+  const wiki = 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)'
+  saveDraft(hellfire, {
+    summary,
+    description,
+    notes: '',
+    manufacturer: 'Maliwan',
+    element: 'Incendiary',
+    rarity: 'Legendary',
+    damage: '20–359',
+  })
+  approveDraft(hellfire)
+  const empty = {
+    item: null,
+    manufacturerId: 'maliwan',
+    elementId: 'incendiary',
+    rarityId: 'legendary',
+    subtypeId: 'smg',
+    manufacturers: [] as string[],
+    elements: [] as string[],
+    rarities: [] as string[],
+    references: [] as string[],
+    imagePath: null as string | null,
+  }
+  const appliedName = '20261127200359_DATA_bl1_hellfire.sql'
+  const appliedPath = path.join(migrationsDir, appliedName)
+  writeFileSync(appliedPath, '-- already applied\n')
+  const settled = {
+    ...empty,
+    item: {
+      dlc_id: null,
+      slug: 'hellfire',
+      name: 'HellFire',
+      item_type_id: 'weapon',
+      subtype_id: 'smg',
+      character_id: null,
+      plain: false,
+      projectile_min: null,
+      projectile_max: null,
+      summary,
+      description,
+      notes: null,
+    },
+    manufacturers: ['maliwan'],
+    elements: ['incendiary'],
+    rarities: ['legendary'],
+    references: [wiki, 'https://www.lootlemon.com/weapon/hellfire-bl1'],
+    imagePath: 'borderlands/weapons/hellfire.png',
+  }
+
+  const same = migrationView(hellfire, { catalogue: settled })
+  assert.equal(same.changed, false)
+  assert.equal(same.filename, appliedName)
+  assert.equal(exportLabel(same, ''), 'Already applied')
+  const idle = fakeDocker(same.sql, migrationsDir, true)
+  const skipped = await testMigration(hellfire, { catalogue: settled, exec: idle.exec })
+  assert.equal(idle.calls.length, 0)
+  assert.equal(skipped.changed, false)
+  assert.equal(skipped.filename, appliedName)
+  assert.throws(() => exportMigration(hellfire, { catalogue: settled }), /changes nothing/)
+  assert.equal(readFileSync(appliedPath, 'utf8'), '-- already applied\n')
+
+  const preview = migrationView(hellfire, { catalogue: empty })
+  assert.equal(preview.changed, true)
+  assert.equal(preview.filename, appliedName)
+  assert.equal(exportLabel(preview, ''), `Already written to ${appliedName}`)
+  assert.match(preview.sql.split('-- migrate:down\n')[1] ?? '', /DELETE FROM catalogue\.items WHERE "id" = 'hellfire'/)
+  queueMigration(hellfire, { catalogue: empty })
+  const running = fakeDocker(preview.sql, migrationsDir, false)
+  const tested = await testMigration(hellfire, { catalogue: empty, exec: running.exec })
+  assert.equal(tested.filename, appliedName)
+  assert.equal(exportLabel(tested, ''), `Already written to ${appliedName}`)
+  assert.equal(readFileSync(appliedPath, 'utf8'), '-- already applied\n')
+  assert.deepEqual(
+    readdirSync(migrationsDir).filter((name) => name.includes('hellfire')),
+    [appliedName],
+  )
+
+  const otherName = '19990101010101_DATA_bl1_hellfire.sql'
+  writeFileSync(path.join(migrationsDir, otherName), preview.sql)
+  const found = migrationView(hellfire, { catalogue: empty })
+  assert.equal(found.filename, appliedName)
+  assert.equal(found.exportedPath, appliedPath)
+  assert.equal(exportLabel(found, ''), `Already written to ${appliedName}`)
+  assert.throws(() => exportMigration(hellfire, { catalogue: empty }), new RegExp(`already in ${appliedPath}`))
+
+  rmSync(appliedPath)
+  rmSync(path.join(migrationsDir, otherName))
+  const forgotten = migrationView(hellfire, { catalogue: empty })
+  assert.equal(forgotten.exportedPath, null)
+  assert.equal(exportLabel(forgotten, ''), 'Test before export')
+  assert.equal(readdirSync(migrationsDir).some((name) => name.endsWith('_DATA_bl1_hellfire.sql')), false)
+
+  const clipper = idWhere(`c.path LIKE '%titleu_ninetoes_theclipper'`)
+  const shield = idWhere(`c.path LIKE '%title_tediore1_healingshield'`)
+  assert.equal(researchView(clipper).name, 'The Clipper')
+  assert.equal(researchView(clipper).subtype, 'repeater-pistol')
+  assert.equal(researchView(shield).name, 'Healing Shield')
+  assert.equal(researchView(shield).itemType, 'shield')
+  assert.equal(researchView(shield).subtype, null)
+  let clipperPrompt = ''
+  await assert.rejects(
+    findPages(clipper, async (_purpose, text) => {
+      clipperPrompt = text
+      return { model: 'claude-sonnet-5-5', reply: '{"wiki":null,"lootlemon":null}' }
+    }),
+    /direct page/,
+  )
+  assert.match(clipperPrompt, /repeater pistol/)
+  assert.match(clipperPrompt, /lootlemon\.com\/weapon\//)
+  let shieldPrompt = ''
+  await assert.rejects(
+    findPages(shield, async (_purpose, text) => {
+      shieldPrompt = text
+      return { model: 'claude-sonnet-5-5', reply: '{"wiki":null,"lootlemon":null}' }
+    }),
+    /direct page/,
+  )
+  assert.match(shieldPrompt, /Tediore shield/)
+  assert.match(shieldPrompt, /lootlemon\.com\/shield\//)
+  saveDraft(shield, {
+    summary: 'Healing Shield restores health while it holds.',
+    description: 'The recharge is the heal.',
+    manufacturer: 'Tediore',
+  })
+  approveDraft(shield)
+  const shieldSql = migrationView(shield, { catalogue: { ...empty, subtypeId: null, manufacturerId: 'tediore' } })
+  assert.match(shieldSql.filename, /_DATA_bl1_healing-shield\.sql$/)
+  assert.match(shieldSql.sql, /'healing-shield', 'borderlands', NULL, 'healing-shield', 'Healing Shield', 'shield', NULL/)
+  assert.match(shieldSql.sql, /borderlands\/shields\/healing-shield\.png/)
+  assert.match(shieldSql.sql, /'tediore'/)
+  assert.doesNotMatch(shieldSql.sql, /item_elements/)
+})
+
+function fakeDocker(sql: string, migrationsDir: string, fail: boolean) {
+  const calls: string[][] = []
+  const state = {
+    calls,
+    seen: '',
+    dir: '',
+    exec: (command: string, args: string[]) => {
+      calls.push([command, ...args])
+      if (command.endsWith(`${path.sep}dbmate`)) {
+        state.dir = args[args.indexOf('--migrations-dir') + 1] ?? ''
+        assert.notEqual(state.dir, migrationsDir)
+        const matched = readdirSync(state.dir)
+          .filter((name) => name.includes('hellfire'))
+          .find((name) => readFileSync(path.join(state.dir, name), 'utf8') === sql)
+        if (!matched) throw new Error('dbmate was given different SQL')
+        state.seen = sql
+        if (fail) throw new Error('ERROR: insert or update on table "items" violates foreign key constraint')
+        return ''
+      }
+      if ((args.at(-1) ?? '').includes("id = 'hellfire'")) {
+        return '{"item":"HellFire · line","manufacturer":"maliwan","element":"incendiary","rarity":"legendary","image":"borderlands/weapons/hellfire.png","references":2}'
+      }
+      return ''
+    },
+  }
+  return state
+}
+
+function postgresUrls(calls: string[][]): string[] {
+  return calls.flat().filter((part) => part.startsWith('postgres://'))
+}
 
 function wikiPages(text: string) {
   return async (url: string) => {

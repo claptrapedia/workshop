@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import { pilotForPath, type Pilot } from '../shared/pilots.ts'
 import type { ItemSource, ResearchView, SourceScope, SourceSignal, SourceSite, WeaponDraft } from '../shared/types.ts'
 import { completeAgent, getAgent } from './agent.ts'
 import { getDb } from './db.ts'
@@ -8,88 +9,87 @@ import { captureText, openUrl, storePageCapture, type SourceReaders } from './so
 export type AgentReply = (purpose: 'search' | 'draft', prompt: string) => Promise<{ model: string; reply: string }>
 
 export function researchView(candidateId: string): ResearchView {
-  const weapon = hellfire(candidateId)
-  const scopes = weaponScopes(weapon.id)
+  const item = subject(candidateId)
+  const scopes = itemScopes(item)
   const rows = readSources()
-  const sources = rows.filter((row) => row.candidateId === weapon.id)
-  const shared = rows.filter((row) => row.scope && matches(row.scope, scopes) && row.candidateId !== weapon.id)
+  const sources = rows.filter((row) => row.candidateId === item.id)
+  const shared = rows.filter((row) => row.scope && matches(row.scope, scopes) && row.candidateId !== item.id)
   return {
-    candidateId: weapon.id,
-    name: weapon.name,
+    candidateId: item.id,
+    name: item.name,
+    itemType: item.itemType,
+    subtype: item.subtype,
     sources,
     shared,
     scopes,
-    draft: showDraft(readDraft(weapon.id)),
+    draft: showDraft(readDraft(item.id)),
     canWrite: sources.some((row) => !row.rejected && row.via === 'fetch'),
   }
 }
 
 export async function findPages(candidateId: string, replyWith?: AgentReply): Promise<ResearchView> {
-  const weapon = hellfire(candidateId)
+  const item = subject(candidateId)
   const { reply } = await ask(
     'search',
     [
-      'Find the direct pages for one Borderlands 1 weapon.',
-      `Name: ${weapon.name}`,
-      'It is a Maliwan SMG.',
+      `Find the direct pages for one Borderlands 1 ${item.pilot.noun}.`,
+      `Name: ${item.name}`,
+      `It is a ${item.pilot.kind}.`,
       'Return JSON only, with no markdown:',
-      '{"wiki":"https://borderlands.fandom.com/wiki/Page","lootlemon":"https://www.lootlemon.com/weapon/slug"}',
-      'The wiki URL must be on borderlands.fandom.com. The LootLemon URL must be a weapon page on www.lootlemon.com.',
+      `{"wiki":"https://borderlands.fandom.com/wiki/Page","lootlemon":"https://www.lootlemon.com${item.pilot.lootlemon}slug"}`,
+      `The wiki URL must be on borderlands.fandom.com. The LootLemon URL must be a ${item.pilot.noun} page on www.lootlemon.com.`,
       'Use null when you cannot find a direct page. Do not invent a URL. Do not return a search page or a category page.',
     ].join('\n'),
     replyWith,
   )
   const urls = pagesIn(reply)
   if (!urls.length) throw new Error(`The agent did not find a direct page.\n\n${clip(reply)}`)
-  const scopes = weaponScopes(weapon.id)
+  const scopes = itemScopes(item)
   const existing = readSources()
-  for (const item of urls) {
-    const prior = existing.find((row) => row.url === item.url)
-    if (prior?.rejected && prior.candidateId === weapon.id) continue
+  for (const page of urls) {
+    const prior = existing.find((row) => row.url === page.url)
+    if (prior?.rejected && prior.candidateId === item.id) continue
     if (prior?.scope && matches(prior.scope, scopes)) continue
     if (prior && !prior.rejected) continue
-    writeSource(blankSource(weapon.id, item.site, item.url))
+    writeSource(blankSource(item.id, page.site, page.url))
   }
-  return researchView(weapon.id)
+  return researchView(item.id)
 }
 
 export function addSource(candidateId: string, rawUrl: string): ResearchView {
-  const weapon = hellfire(candidateId)
+  const item = subject(candidateId)
   const accepted = acceptUrl('wiki', rawUrl) ?? acceptUrl('lootlemon', rawUrl)
-  if (!accepted) throw new Error('Use a Borderlands Wiki page or a LootLemon weapon page.')
+  if (!accepted) throw new Error('Use a Borderlands Wiki page or a LootLemon weapon or shield page.')
   const existing = readSources()
   const prior = existing.find((row) => row.url === accepted.url)
-  if (prior?.rejected && prior.candidateId === weapon.id) throw new Error('That URL stays rejected.')
-  if (prior?.scope && matches(prior.scope, weaponScopes(weapon.id))) throw new Error('That URL is already shared.')
+  if (prior?.rejected && prior.candidateId === item.id) throw new Error('That URL stays rejected.')
+  if (prior?.scope && matches(prior.scope, itemScopes(item))) throw new Error('That URL is already shared.')
   if (prior && !prior.rejected) throw new Error('That URL is already saved.')
-  writeSource(blankSource(weapon.id, accepted.site, accepted.url))
-  return researchView(weapon.id)
+  writeSource(blankSource(item.id, accepted.site, accepted.url))
+  return researchView(item.id)
 }
 
-export function rejectSource(sourceId: string): ResearchView {
+export function rejectSource(sourceId: string, viewerId = ''): ResearchView {
   const source = mustSource(sourceId)
-  const owner = source.candidateId ?? hellfireId()
-  if (!owner) throw new Error('Hellfire is not in the working set.')
-  if (source.candidateId) hellfire(source.candidateId)
+  const owner = source.candidateId ?? viewer(viewerId)
+  if (source.candidateId) subject(source.candidateId)
   writeSource({ ...source, rejected: true })
   return researchView(owner)
 }
 
-export function restoreSource(sourceId: string): ResearchView {
+export function restoreSource(sourceId: string, viewerId = ''): ResearchView {
   const source = mustSource(sourceId)
   if (!source.rejected) throw new Error('That URL is not rejected.')
-  const owner = source.candidateId ?? hellfireId()
-  if (!owner) throw new Error('Hellfire is not in the working set.')
-  if (source.candidateId) hellfire(source.candidateId)
+  const owner = source.candidateId ?? viewer(viewerId)
+  if (source.candidateId) subject(source.candidateId)
   writeSource({ ...source, rejected: false })
   return researchView(owner)
 }
 
-export function removeShared(sourceId: string): ResearchView {
+export function removeShared(sourceId: string, viewerId = ''): ResearchView {
   const source = mustSource(sourceId)
   if (source.candidateId) throw new Error('Reject an item URL. Remove is for a shared page.')
-  const owner = hellfireId()
-  if (!owner) throw new Error('Hellfire is not in the working set.')
+  const owner = viewer(viewerId)
   getDb().prepare('DELETE FROM sources WHERE id = ?').run(sourceId)
   return researchView(owner)
 }
@@ -97,19 +97,19 @@ export function removeShared(sourceId: string): ResearchView {
 export function shareSource(sourceId: string, kind: unknown, value: unknown): ResearchView {
   const source = mustSource(sourceId)
   if (!source.candidateId) throw new Error('That URL is already shared.')
-  const weapon = hellfire(source.candidateId)
-  const scope = weaponScopes(weapon.id).find((item) => item.kind === kind && item.value === value)
+  const item = subject(source.candidateId)
+  const scope = itemScopes(item).find((entry) => entry.kind === kind && entry.value === value)
   if (!scope) throw new Error('Choose a scope this weapon matches.')
   writeSource({ ...source, candidateId: null, scope, rejected: false })
-  return researchView(weapon.id)
+  return researchView(item.id)
 }
 
-export async function fetchItemSource(sourceId: string, readers: SourceReaders = {}): Promise<ResearchView> {
+export async function fetchItemSource(sourceId: string, readers: SourceReaders = {}, viewerId = ''): Promise<ResearchView> {
   const source = mustSource(sourceId)
-  const owner = source.candidateId ?? hellfireId()
-  if (!owner) throw new Error('Hellfire is not in the working set.')
+  const owner = source.candidateId ?? viewer(viewerId)
   try {
-    const stored = await storePageCapture(source.id, source.site, source.url, readers)
+    const name = source.candidateId ? subject(source.candidateId).name : ''
+    const stored = await storePageCapture(source.id, source.site, source.url, readers, name)
     writeSource({
       ...source,
       fact: stored.fact,
@@ -132,7 +132,7 @@ export async function openItemSource(sourceId: string): Promise<void> {
 export async function writeDraft(candidateId: string, replyWith?: AgentReply): Promise<ResearchView> {
   const view = researchView(candidateId)
   if (view.draft?.approved) throw new Error('This draft is approved. A new proposal will not replace it.')
-  if (!view.canWrite) throw new Error('Fetch Hellfire’s own page before writing the draft.')
+  if (!view.canWrite) throw new Error(`Fetch ${view.name}’s own page before writing the draft.`)
   const records = recordText(view.candidateId)
   const evidence = [
     ...view.sources.filter((row) => !row.rejected && row.via),
@@ -141,13 +141,14 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
   const { model, reply } = await ask(
     'draft',
     [
-      'Write the catalogue draft for the Borderlands 1 weapon Hellfire.',
+      `Write the catalogue draft for the Borderlands 1 ${subject(view.candidateId).pilot.noun} ${view.name}.`,
       'Use British spelling. Write sentences that belong to this catalogue.',
       'Do not copy a sentence from the sources. Do not quote the wiki or LootLemon.',
       'Leave a field empty when the evidence does not support it.',
       'Return JSON only, with no markdown:',
-      '{"summary":"","description":"","manufacturer":"","element":"","rarity":"","damage":""}',
+      '{"summary":"","description":"","notes":"","manufacturer":"","element":"","rarity":"","damage":""}',
       'summary is one sentence. description is two or three sentences.',
+      'notes is a bug, a quirk, or an exception that does not belong in the description. Leave notes empty when there is nothing of that kind. Do not put the summary, the red text, a card number, or a fact that already has its own field into notes.',
       '',
       'Game records:',
       records,
@@ -166,6 +167,7 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
     name: view.name,
     summary: text(body.summary),
     description: text(body.description),
+    notes: text(body.notes),
     manufacturer: text(body.manufacturer),
     element: text(body.element),
     rarity: text(body.rarity),
@@ -179,13 +181,14 @@ export async function writeDraft(candidateId: string, replyWith?: AgentReply): P
 }
 
 export function saveDraft(candidateId: string, patch: Partial<WeaponDraft>): ResearchView {
-  const weapon = hellfire(candidateId)
+  const weapon = subject(candidateId)
   const current = readDraft(weapon.id)
   const next: StoredDraft = {
     candidateId: weapon.id,
     name: weapon.name,
     summary: text(patch.summary ?? current?.summary),
     description: text(patch.description ?? current?.description),
+    notes: text(patch.notes ?? current?.notes),
     manufacturer: text(patch.manufacturer ?? current?.manufacturer),
     element: text(patch.element ?? current?.element),
     rarity: text(patch.rarity ?? current?.rarity),
@@ -199,7 +202,7 @@ export function saveDraft(candidateId: string, patch: Partial<WeaponDraft>): Res
 }
 
 export function approveDraft(candidateId: string): ResearchView {
-  const weapon = hellfire(candidateId)
+  const weapon = subject(candidateId)
   const current = readDraft(weapon.id)
   if (!current) throw new Error('There is no draft to approve.')
   storeDraft({ ...current, approved: true, held: fields(current) })
@@ -207,7 +210,7 @@ export function approveDraft(candidateId: string): ResearchView {
 }
 
 export function unapproveDraft(candidateId: string): ResearchView {
-  const weapon = hellfire(candidateId)
+  const weapon = subject(candidateId)
   const current = readDraft(weapon.id)
   if (!current?.approved) throw new Error('That draft is not approved.')
   const held = current.held ?? fields(current)
@@ -224,43 +227,29 @@ async function ask(
   return completeAgent(getAgent(), prompt, purpose)
 }
 
-function hellfire(candidateId: string): { id: string; name: string } {
-  const row = getDb()
-    .prepare(
-      `SELECT c.id AS id, c.name AS name, c.path AS path
-       FROM candidates c
-       LEFT JOIN corrections cor ON cor.candidate_id = c.id
-       WHERE c.id = ? AND IFNULL(cor.removed, 0) = 0`,
-    )
-    .get(candidateId) as { id: string; name: string; path: string } | undefined
-  if (!row || !row.path.toLowerCase().includes('titlem_maliwan1_hellfire')) {
-    throw new Error('Find pages is only on Hellfire in this pass.')
-  }
-  return row
+type Subject = {
+  id: string
+  name: string
+  path: string
+  itemType: string
+  subtype: string | null
+  pilot: Pilot
 }
 
-function hellfireId(): string | null {
+function subject(candidateId: string): Subject {
   const row = getDb()
     .prepare(
-      `SELECT c.id AS id FROM candidates c
-       LEFT JOIN corrections cor ON cor.candidate_id = c.id
-       WHERE lower(c.path) LIKE '%titlem_maliwan1_hellfire' AND IFNULL(cor.removed, 0) = 0`,
-    )
-    .get() as { id: string } | undefined
-  return row?.id ?? null
-}
-
-function weaponScopes(id: string): SourceScope[] {
-  const row = getDb()
-    .prepare(
-      `SELECT c.item_type AS itemType, c.subtype AS subtype,
+      `SELECT c.id AS id, c.name AS name, c.path AS path, c.item_type AS itemType, c.subtype AS subtype,
               r.type_set AS typeSet, r.item_type AS overrideType, r.subtype AS overrideSubtype
        FROM candidates c
        LEFT JOIN corrections r ON r.candidate_id = c.id
-       WHERE c.id = ?`,
+       WHERE c.id = ? AND IFNULL(r.removed, 0) = 0`,
     )
-    .get(id) as
+    .get(candidateId) as
     | {
+        id: string
+        name: string
+        path: string
         itemType: string | null
         subtype: string | null
         typeSet: number | bigint | null
@@ -268,15 +257,39 @@ function weaponScopes(id: string): SourceScope[] {
         overrideSubtype: string | null
       }
     | undefined
-  const corrected = Number(row?.typeSet ?? 0) === 1
-  const itemType = (corrected ? row?.overrideType : row?.itemType) || 'weapon'
-  const subtype = corrected ? row?.overrideSubtype : row?.subtype
+  const pilot = row ? pilotForPath(row.path) : null
+  if (!row || !pilot) throw new Error('Find pages is only on Hellfire, The Clipper, and the Healing Shield in this pass.')
+  const corrected = Number(row.typeSet ?? 0) === 1
+  return {
+    id: row.id,
+    name: row.name,
+    path: row.path,
+    itemType: (corrected ? row.overrideType : row.itemType) || pilot.noun,
+    subtype: corrected ? row.overrideSubtype : row.subtype,
+    pilot,
+  }
+}
+
+function viewer(viewerId: string): string {
+  if (viewerId) return subject(viewerId).id
+  const row = getDb()
+    .prepare(
+      `SELECT c.id AS id FROM candidates c
+       LEFT JOIN corrections cor ON cor.candidate_id = c.id
+       WHERE lower(c.path) LIKE '%titlem_maliwan1_hellfire' AND IFNULL(cor.removed, 0) = 0`,
+    )
+    .get() as { id: string } | undefined
+  if (!row) throw new Error('That item is not in the working set.')
+  return row.id
+}
+
+function itemScopes(item: Subject): SourceScope[] {
   const scopes: SourceScope[] = [
     { kind: 'game', value: 'borderlands' },
-    { kind: 'item-type', value: itemType },
+    { kind: 'item-type', value: item.itemType },
   ]
-  if (subtype) scopes.push({ kind: 'subtype', value: subtype })
-  scopes.push({ kind: 'manufacturer', value: 'maliwan' }, { kind: 'element', value: 'incendiary' })
+  if (item.subtype) scopes.push({ kind: 'subtype', value: item.subtype })
+  scopes.push(...item.pilot.scopes)
   return scopes
 }
 
@@ -320,7 +333,7 @@ function acceptUrl(site: SourceSite, value: unknown): { site: SourceSite; url: s
   if (
     site === 'lootlemon' &&
     (url.hostname === 'www.lootlemon.com' || url.hostname === 'lootlemon.com') &&
-    url.pathname.startsWith('/weapon/') &&
+    (url.pathname.startsWith('/weapon/') || url.pathname.startsWith('/shield/')) &&
     url.pathname.length > 8
   ) {
     return { site, url: url.toString() }
@@ -373,6 +386,7 @@ function writeSource(source: ItemSource): void {
 type HeldFields = {
   summary: string
   description: string
+  notes: string
   manufacturer: string
   element: string
   rarity: string
@@ -386,6 +400,7 @@ function fields(draft: WeaponDraft): HeldFields {
   return {
     summary: draft.summary,
     description: draft.description,
+    notes: draft.notes,
     manufacturer: draft.manufacturer,
     element: draft.element,
     rarity: draft.rarity,
@@ -397,7 +412,7 @@ function fields(draft: WeaponDraft): HeldFields {
 function showDraft(draft: StoredDraft | null): WeaponDraft | null {
   if (!draft) return null
   const { held: _held, ...shown } = draft
-  return shown
+  return { ...shown, notes: shown.notes ?? '' }
 }
 
 function readDraft(candidateId: string): StoredDraft | null {

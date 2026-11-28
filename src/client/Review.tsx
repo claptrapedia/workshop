@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import { api } from './api.ts'
+import { Migration } from './Migration.tsx'
 import { mono } from './theme.ts'
 import type { ItemSource, RawRecord, ResearchView, WeaponDraft } from '../shared/types.ts'
 
@@ -83,7 +84,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
 
   return (
     <Box sx={{ mt: 3 }}>
-      <Typography variant="subtitle2">Hellfire draft</Typography>
+      <Typography variant="subtitle2">{view.name} draft</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Find pages stores the URLs and stops. Fetch captures them. Write draft uses the selected agent.
       </Typography>
@@ -119,9 +120,9 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
           scopes={view.scopes}
           busy={Boolean(busy)}
           onOpen={() => void api('/api/research/open', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }).catch(show)}
-          onFetch={() => run(source.site === 'wiki' ? 'Fetching the Borderlands Wiki' : 'Rendering LootLemon', api('/api/research/fetch', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
-          onReject={() => run('Rejecting the URL', api('/api/research/reject', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
-          onRestore={() => run('Restoring the URL', api('/api/research/restore', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
+          onFetch={() => run(source.site === 'wiki' ? 'Fetching the Borderlands Wiki' : 'Rendering LootLemon', api('/api/research/fetch', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
+          onReject={() => run('Rejecting the URL', api('/api/research/reject', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
+          onRestore={() => run('Restoring the URL', api('/api/research/restore', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
           onShare={(kind, value) => run('Sharing the page', api('/api/research/share', { method: 'POST', body: JSON.stringify({ sourceId: source.id, kind, value }) }))}
           onCapture={() => showCapture(source)}
         />
@@ -139,10 +140,10 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
               shared
               busy={Boolean(busy)}
               onOpen={() => void api('/api/research/open', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }).catch(show)}
-              onFetch={() => run(source.site === 'wiki' ? 'Fetching the Borderlands Wiki' : 'Rendering LootLemon', api('/api/research/fetch', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
-              onReject={() => run('Rejecting the URL', api('/api/research/reject', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
-              onRestore={() => run('Restoring the URL', api('/api/research/restore', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
-              onRemove={() => run('Removing the shared page', api('/api/research/remove', { method: 'POST', body: JSON.stringify({ sourceId: source.id }) }))}
+              onFetch={() => run(source.site === 'wiki' ? 'Fetching the Borderlands Wiki' : 'Rendering LootLemon', api('/api/research/fetch', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
+              onReject={() => run('Rejecting the URL', api('/api/research/reject', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
+              onRestore={() => run('Restoring the URL', api('/api/research/restore', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
+              onRemove={() => run('Removing the shared page', api('/api/research/remove', { method: 'POST', body: JSON.stringify({ sourceId: source.id, id }) }))}
               onShare={() => {}}
               onCapture={() => showCapture(source)}
             />
@@ -173,6 +174,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
               </Box>
               <TextField label="Summary" size="small" value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
               <TextField label="Description" size="small" multiline minRows={4} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+              <TextField label="Notes" size="small" multiline minRows={2} placeholder="A bug, a quirk, or an exception. Leave empty if there is none." value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
               <TextField label="Manufacturer" size="small" value={draft.manufacturer} onChange={(event) => setDraft({ ...draft, manufacturer: event.target.value })} />
               <TextField label="Element" size="small" value={draft.element} onChange={(event) => setDraft({ ...draft, element: event.target.value })} />
               <TextField label="Rarity" size="small" value={draft.rarity} onChange={(event) => setDraft({ ...draft, rarity: event.target.value })} />
@@ -205,7 +207,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
             </>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Fetch Hellfire’s own page, then write the draft. A shared page does not stand in for it.
+              Fetch {view.name}’s own page, then write the draft. A shared page does not stand in for it.
             </Typography>
           )}
         </Box>
@@ -218,6 +220,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
           </Box>
         </Box>
       </Box>
+      {draft?.approved && <Migration id={id} />}
       <Dialog open={Boolean(capture)} onClose={() => setCapture(null)} fullWidth maxWidth="md">
         <DialogTitle>{capture?.title}</DialogTitle>
         <DialogContent>

@@ -55,6 +55,7 @@ export async function storePageCapture(
   site: SourceSite,
   url: string,
   readers: SourceReaders = {},
+  expect = '',
 ): Promise<{ fact: string; signal: SourceSignal }> {
   if (site === 'wiki') {
     const read = readers.wiki ?? wikiJson
@@ -75,7 +76,7 @@ export async function storePageCapture(
     return { fact, signal }
   }
   const loaded = readers.page ? await readers.page(url) : await renderLootlemon(url)
-  const stored = lootlemonCapture(loaded)
+  const stored = lootlemonCapture(loaded, expect)
   saveCapture(id, stored.text)
   saveSignal(id, stored.signal)
   return { fact: stored.fact, signal: stored.signal }
@@ -127,7 +128,11 @@ export function lootlemonFacts(text: string): { names: string[]; explosion: stri
 
 export function lootlemonFact(text: string): string {
   const { names, explosion } = lootlemonFacts(text)
-  if (!names.length && !explosion) throw new Error('The rendered page had no part names or card numbers.')
+  if (!names.length && !explosion) {
+    const title = text.match(/BORDERLANDS 1\s+([^\n]+)/i)?.[1]?.trim()
+    if (title) return title
+    throw new Error('The rendered page had no part names or card numbers.')
+  }
   const shown = [
     names.find((name) => name.startsWith('Body_')),
     names.find((name) => name === 'Twisted'),
@@ -170,7 +175,7 @@ async function fetchLootlemon(
   read?: (url: string) => Promise<{ text: string; etag: string | null; lastModified: string | null }>,
 ): Promise<SourceProof> {
   const loaded = read ? await read(proof.url) : await renderLootlemon(proof.url)
-  const stored = lootlemonCapture(loaded)
+  const stored = lootlemonCapture(loaded, proof.name)
   saveCapture(proof.id, stored.text)
   saveSignal(proof.id, stored.signal)
   return {
@@ -183,16 +188,21 @@ async function fetchLootlemon(
   }
 }
 
-function lootlemonCapture(loaded: { text: string; etag: string | null; lastModified: string | null }): {
+function lootlemonCapture(
+  loaded: { text: string; etag: string | null; lastModified: string | null },
+  expect: string,
+): {
   text: string
   fact: string
   signal: SourceSignal
 } {
-  if (pageBlocked(loaded.text)) {
+  if (pageBlocked(loaded.text, expect)) {
     throw new Error('LootLemon showed a check the browser cannot pass. Open is the way through.')
   }
-  const article = articleText(loaded.text)
-  if (!/hellfire/i.test(article)) throw new Error('The rendered page had no Hellfire article.')
+  const article = articleText(loaded.text, expect)
+  if (expect && !new RegExp(expect.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(article)) {
+    throw new Error(`The rendered page had no ${expect} article.`)
+  }
   const fact = lootlemonFact(article)
   const { names, explosion } = lootlemonFacts(article)
   const signal: SourceSignal = {
@@ -252,13 +262,16 @@ async function renderLootlemon(url: string): Promise<{ text: string; etag: strin
   }
 }
 
-function pageBlocked(text: string): boolean {
+function pageBlocked(text: string, expect: string): boolean {
   const sample = text.slice(0, 1500).toLowerCase()
-  return /just a moment|verify you are human|cf-challenge|attention required/.test(sample) && !/hellfire/.test(sample)
+  const named = Boolean(expect) && sample.includes(expect.toLowerCase())
+  return /just a moment|verify you are human|cf-challenge|attention required/.test(sample) && !named
 }
 
-function articleText(text: string): string {
-  const start = text.search(/BORDERLANDS 1\s+Hellfire/)
+function articleText(text: string, expect: string): string {
+  const escaped = expect.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const heading = expect ? new RegExp(`BORDERLANDS 1\\s+${escaped}`, 'i') : /BORDERLANDS 1/i
+  const start = text.search(heading)
   const sliced = start >= 0 ? text.slice(start) : text
   const privacy = sliced.search(/We value your privacy/i)
   return (privacy >= 0 ? sliced.slice(0, privacy) : sliced).trim()

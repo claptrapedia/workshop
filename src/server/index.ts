@@ -23,6 +23,7 @@ import {
   saveImage,
   summarize,
 } from './library.ts'
+import { applyLocally, exportMigration, migrationView, queueMigration, testMigration } from './migrate.ts'
 import { imgDir, root, stagingRoot } from './paths.ts'
 import {
   acceptsReset,
@@ -183,7 +184,7 @@ async function main(): Promise<void> {
 
   app.post('/api/research/reject', (req, res) => {
     try {
-      res.json(rejectSource(String(req.body?.sourceId ?? '')))
+      res.json(rejectSource(String(req.body?.sourceId ?? ''), String(req.body?.id ?? '')))
     } catch (error) {
       res.status(400).json({ error: message(error) })
     }
@@ -191,7 +192,7 @@ async function main(): Promise<void> {
 
   app.post('/api/research/restore', (req, res) => {
     try {
-      res.json(restoreSource(String(req.body?.sourceId ?? '')))
+      res.json(restoreSource(String(req.body?.sourceId ?? ''), String(req.body?.id ?? '')))
     } catch (error) {
       res.status(400).json({ error: message(error) })
     }
@@ -199,7 +200,7 @@ async function main(): Promise<void> {
 
   app.post('/api/research/remove', (req, res) => {
     try {
-      res.json(removeShared(String(req.body?.sourceId ?? '')))
+      res.json(removeShared(String(req.body?.sourceId ?? ''), String(req.body?.id ?? '')))
     } catch (error) {
       res.status(400).json({ error: message(error) })
     }
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
 
   app.post('/api/research/fetch', async (req, res) => {
     try {
-      res.json(await fetchItemSource(String(req.body?.sourceId ?? '')))
+      res.json(await fetchItemSource(String(req.body?.sourceId ?? ''), {}, String(req.body?.id ?? '')))
     } catch (error) {
       res.status(400).json({ error: message(error) })
     }
@@ -257,6 +258,46 @@ async function main(): Promise<void> {
   app.post('/api/research/unapprove', (req, res) => {
     try {
       res.json(unapproveDraft(String(req.body?.id ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.get('/api/migration', (req, res) => {
+    try {
+      res.json(migrationView(String(req.query.id ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/migration/queue', (req, res) => {
+    try {
+      res.json(queueMigration(String(req.body?.id ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/migration/test', async (req, res) => {
+    try {
+      res.json(await testMigration(String(req.body?.id ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/migration/export', (req, res) => {
+    try {
+      res.json(exportMigration(String(req.body?.id ?? '')))
+    } catch (error) {
+      res.status(400).json({ error: message(error) })
+    }
+  })
+
+  app.post('/api/migration/apply', (_req, res) => {
+    try {
+      res.json({ output: applyLocally() })
     } catch (error) {
       res.status(400).json({ error: message(error) })
     }
