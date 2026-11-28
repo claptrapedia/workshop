@@ -32,18 +32,21 @@ export async function findPages(candidateId: string, replyWith?: AgentReply): Pr
   const { reply } = await ask(
     'search',
     [
-      `Find the direct pages for one Borderlands 1 ${item.pilot.noun}.`,
+      `Find pages that help write the catalogue draft for one Borderlands 1 ${item.pilot.noun}.`,
       `Name: ${item.name}`,
       `It is a ${item.pilot.kind}.`,
+      'Use the item’s own page when one exists.',
+      'A common item often has no page of its own. Then return an overview of that kind of item, and a specific example that works the same way.',
+      'Return every useful page, up to six from each site.',
       'Return JSON only, with no markdown:',
-      `{"wiki":"https://borderlands.fandom.com/wiki/Page","lootlemon":"https://www.lootlemon.com${item.pilot.lootlemon}slug"}`,
-      `The wiki URL must be on borderlands.fandom.com. The LootLemon URL must be a ${item.pilot.noun} page on www.lootlemon.com.`,
-      'Use null when you cannot find a direct page. Do not invent a URL. Do not return a search page or a category page.',
+      `{"wiki":["https://borderlands.fandom.com/wiki/Page"],"lootlemon":["https://www.lootlemon.com${item.pilot.lootlemon}slug"]}`,
+      `Wiki URLs must be on borderlands.fandom.com. LootLemon URLs must be ${item.pilot.noun} pages on www.lootlemon.com.`,
+      'Use an empty list when you cannot find a useful page. Do not invent a URL. Do not return a search page.',
     ].join('\n'),
     replyWith,
   )
   const urls = pagesIn(reply)
-  if (!urls.length) throw new Error(`The agent did not find a direct page.\n\n${clip(reply)}`)
+  if (!urls.length) throw new Error(`The agent did not find a useful page.\n\n${clip(reply)}`)
   const scopes = itemScopes(item)
   const existing = readSources()
   for (const page of urls) {
@@ -109,7 +112,7 @@ export async function fetchItemSource(sourceId: string, readers: SourceReaders =
   const owner = source.candidateId ?? viewer(viewerId)
   try {
     const name = source.candidateId ? subject(source.candidateId).name : ''
-    const stored = await storePageCapture(source.id, source.site, source.url, readers, name)
+    const stored = await storePageCapture(source.id, source.site, source.url, readers, pageNames(source.url, name) ? name : '')
     writeSource({
       ...source,
       fact: stored.fact,
@@ -132,7 +135,7 @@ export async function openItemSource(sourceId: string): Promise<void> {
 export async function writeDraft(candidateId: string, replyWith?: AgentReply): Promise<ResearchView> {
   const view = researchView(candidateId)
   if (view.draft?.approved) throw new Error('This draft is approved. A new proposal will not replace it.')
-  if (!view.canWrite) throw new Error(`Fetch ${view.name}’s own page before writing the draft.`)
+  if (!view.canWrite) throw new Error('Fetch a saved page before writing the draft.')
   const records = recordText(view.candidateId)
   const evidence = [
     ...view.sources.filter((row) => !row.rejected && row.via),
@@ -265,7 +268,7 @@ function subject(candidateId: string): Subject {
     name: row.name,
     path: row.path,
     itemType: (corrected ? row.overrideType : row.itemType) || pilot.noun,
-    subtype: corrected ? row.overrideSubtype : row.subtype,
+    subtype: (corrected ? row.overrideSubtype : row.subtype) ?? pilot.subtype,
     pilot,
   }
 }
@@ -304,19 +307,39 @@ function pagesIn(reply: string): { site: SourceSite; url: string }[] {
   } catch {
     body = {}
   }
-  const chosen = [acceptUrl('wiki', body.wiki), acceptUrl('lootlemon', body.lootlemon)].filter(
-    (item): item is { site: SourceSite; url: string } => Boolean(item),
-  )
+  const chosen = collect(body)
   if (chosen.length) return chosen
   const found: { site: SourceSite; url: string }[] = []
   for (const match of reply.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) {
     const raw = match[0].replace(/[.,]$/, '')
-    for (const site of ['wiki', 'lootlemon'] as const) {
-      const accepted = acceptUrl(site, raw)
-      if (accepted && !found.some((item) => item.site === accepted.site)) found.push(accepted)
-    }
+    for (const site of ['wiki', 'lootlemon'] as const) pushUrl(found, acceptUrl(site, raw))
   }
   return found
+}
+
+function collect(body: { wiki?: unknown; lootlemon?: unknown }): { site: SourceSite; url: string }[] {
+  const found: { site: SourceSite; url: string }[] = []
+  for (const site of ['wiki', 'lootlemon'] as const) {
+    const values = Array.isArray(body[site]) ? body[site] : [body[site]]
+    for (const value of values) pushUrl(found, acceptUrl(site, value))
+  }
+  return found
+}
+
+function pushUrl(found: { site: SourceSite; url: string }[], accepted: { site: SourceSite; url: string } | null): void {
+  if (!accepted || found.some((item) => item.url === accepted.url)) return
+  if (found.filter((item) => item.site === accepted.site).length >= 6) return
+  found.push(accepted)
+}
+
+function pageNames(url: string, name: string): boolean {
+  const slug = name
+    .replace(/['’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!slug) return false
+  return decodeURIComponent(url).toLowerCase().includes(slug)
 }
 
 function acceptUrl(site: SourceSite, value: unknown): { site: SourceSite; url: string } | null {
@@ -328,6 +351,8 @@ function acceptUrl(site: SourceSite, value: unknown): { site: SourceSite; url: s
     return null
   }
   if (site === 'wiki' && url.hostname === 'borderlands.fandom.com' && url.pathname.startsWith('/wiki/') && url.pathname.length > 6) {
+    const page = decodeURIComponent(url.pathname.slice('/wiki/'.length))
+    if (/^(special:|category:|file:|template:)/i.test(page)) return null
     return { site, url: url.toString() }
   }
   if (

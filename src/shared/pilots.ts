@@ -8,6 +8,7 @@ export type Pilot = {
   kind: string
   noun: 'weapon' | 'shield'
   lootlemon: '/weapon/' | '/shield/'
+  subtype: string | null
   scopes: PilotScope[]
 }
 
@@ -17,6 +18,7 @@ export const PILOTS: Pilot[] = [
     kind: 'Maliwan SMG',
     noun: 'weapon',
     lootlemon: '/weapon/',
+    subtype: null,
     scopes: [
       { kind: 'manufacturer', value: 'maliwan' },
       { kind: 'element', value: 'incendiary' },
@@ -27,6 +29,7 @@ export const PILOTS: Pilot[] = [
     kind: 'repeater pistol',
     noun: 'weapon',
     lootlemon: '/weapon/',
+    subtype: null,
     scopes: [],
   },
   {
@@ -34,6 +37,7 @@ export const PILOTS: Pilot[] = [
     kind: 'Tediore shield',
     noun: 'shield',
     lootlemon: '/shield/',
+    subtype: 'healing',
     scopes: [{ kind: 'manufacturer', value: 'tediore' }],
   },
 ]

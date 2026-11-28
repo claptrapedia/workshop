@@ -59,16 +59,14 @@ export async function storePageCapture(
 ): Promise<{ fact: string; signal: SourceSignal }> {
   if (site === 'wiki') {
     const read = readers.wiki ?? wikiJson
-    const page = wikiPageName(url)
-    const parsed = await read(wikiParseUrl(page))
-    const queried = await read(wikiRevisionUrl(page))
-    const text = wikitextOf(parsed)
-    const revision = revisionOf(queried)
-    let fact = page.replaceAll('_', ' ')
+    const loaded = await readWiki(wikiPageName(url), read)
+    const text = loaded.text
+    const revision = loaded.revision
+    let fact = loaded.followed || wikiPageName(url).replaceAll('_', ' ')
     try {
       fact = wikiFact(text)
     } catch {
-      fact = page.replaceAll('_', ' ')
+      fact = loaded.followed || wikiPageName(url).replaceAll('_', ' ')
     }
     const signal: SourceSignal = { ...emptySignal(), revisionId: revision.revid, revisedAt: revision.timestamp }
     saveCapture(id, text)
@@ -152,10 +150,9 @@ async function fetchWiki(
   read: (url: string) => Promise<unknown>,
 ): Promise<SourceProof> {
   const page = proof.page ?? WIKI_PAGE
-  const parsed = await read(wikiParseUrl(page))
-  const queried = await read(wikiRevisionUrl(page))
-  const wikitext = wikitextOf(parsed)
-  const revision = revisionOf(queried)
+  const loaded = await readWiki(page, read)
+  const wikitext = loaded.text
+  const revision = loaded.revision
   const fact = wikiFact(wikitext)
   const signal: SourceSignal = { ...emptySignal(), revisionId: revision.revid, revisedAt: revision.timestamp }
   saveCapture(proof.id, wikitext)
@@ -214,6 +211,61 @@ function lootlemonCapture(
       .digest('hex'),
   }
   return { text: article, fact, signal }
+}
+
+async function readWiki(
+  page: string,
+  read: (url: string) => Promise<unknown>,
+): Promise<{ text: string; revision: { revid: number; timestamp: string }; followed: string }> {
+  let current = page
+  let section = ''
+  const seen = new Set<string>()
+  for (let hop = 0; hop < 3; hop += 1) {
+    const key = current.toLowerCase()
+    if (seen.has(key)) throw new Error('The wiki redirect looped.')
+    seen.add(key)
+    const text = wikitextOf(await read(wikiParseUrl(current)))
+    const revision = revisionOf(await read(wikiRevisionUrl(current)))
+    const redirect = wikiRedirect(text)
+    if (!redirect) {
+      const clipped = section ? wikiSection(text, section) : ''
+      const followed = section ? `${current.replaceAll('_', ' ')} · ${section}` : current === page ? '' : current.replaceAll('_', ' ')
+      return { text: clipped || text, revision, followed }
+    }
+    current = redirect.page.replaceAll(' ', '_')
+    section = redirect.section
+  }
+  throw new Error('The wiki redirect did not settle.')
+}
+
+function wikiRedirect(text: string): { page: string; section: string } | null {
+  const match = text.match(/^\s*#REDIRECT\s*\[\[([^\]|#]+)(?:#([^\]|]+))?/i)
+  if (!match?.[1]) return null
+  return { page: match[1].trim(), section: match[2]?.trim() ?? '' }
+}
+
+function wikiSection(wikitext: string, section: string): string {
+  const wanted = section.trim().toLowerCase()
+  const lines = wikitext.split('\n')
+  let level = 0
+  let collecting = false
+  const kept: string[] = []
+  for (const line of lines) {
+    const heading = line.match(/^(=+)\s*(.*?)\s*=+\s*$/)
+    if (heading) {
+      const depth = heading[1]?.length ?? 0
+      const title = heading[2]?.trim().toLowerCase() ?? ''
+      if (collecting && depth <= level) break
+      if (!collecting && title === wanted) {
+        collecting = true
+        level = depth
+        kept.push(line)
+        continue
+      }
+    }
+    if (collecting) kept.push(line)
+  }
+  return kept.join('\n').trim()
 }
 
 function wikiParseUrl(page: string): string {

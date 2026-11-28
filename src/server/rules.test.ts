@@ -424,6 +424,34 @@ test('a wiki fetch stores the parse, the revision, and one infobox fact', async 
   assert.match(failed.error ?? '', /403/)
   assert.equal(failed.via, 'fetch')
   assert.match(captureText(row.id), /manufacturer = Maliwan/)
+
+  const stored = await storePageCapture(
+    'src-health-gate',
+    'wiki',
+    'https://borderlands.fandom.com/wiki/Health_gate',
+    {
+      wiki: async (url) => {
+        const target = decodeURIComponent(url)
+        if (target.includes('action=parse') && target.includes('Health_gate')) {
+          return { parse: { wikitext: { '*': '#REDIRECT [[Health#Health gating]]' } } }
+        }
+        if (target.includes('action=parse')) {
+          return {
+            parse: {
+              wikitext: {
+                '*': '== Other ==\nIgnore this.\n== Health gating ==\nThe gate stops healing below a threshold.\n== Later ==\nNo.',
+              },
+            },
+          }
+        }
+        return { query: { pages: { '1': { revisions: [{ revid: 12, timestamp: '2026-02-02T00:00:00Z' }] } } } }
+      },
+    },
+  )
+  assert.match(captureText('src-health-gate'), /The gate stops healing/)
+  assert.doesNotMatch(captureText('src-health-gate'), /#REDIRECT|Ignore this/)
+  assert.equal(stored.fact, 'Health · Health gating')
+  assert.equal(stored.signal.revisionId, 12)
 })
 
 test('a LootLemon fetch stores the rendered parts and ignores the page shell', async () => {
@@ -538,7 +566,7 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
       model: 'claude-sonnet-5-5',
       reply: '{"wiki":"https://example.com/wiki/Hellfire","lootlemon":null}',
     })),
-    /did not find a direct page/,
+    /did not find a useful page/,
   )
   assert.equal(researchView(hellfire).sources.length, 0)
   assert.equal(researchView(hellfire).draft, null)
@@ -593,7 +621,7 @@ test('Hellfire pages can be stored, shared, drafted, and unapproved', { timeout:
       asked += 1
       return { model: 'claude-sonnet-5-5', reply: '{}' }
     }),
-    /own page/,
+    /saved page/,
   )
   assert.equal(asked, 0)
 
@@ -1050,14 +1078,14 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
   assert.equal(researchView(clipper).subtype, 'repeater-pistol')
   assert.equal(researchView(shield).name, 'Healing Shield')
   assert.equal(researchView(shield).itemType, 'shield')
-  assert.equal(researchView(shield).subtype, null)
+  assert.equal(researchView(shield).subtype, 'healing')
   let clipperPrompt = ''
   await assert.rejects(
     findPages(clipper, async (_purpose, text) => {
       clipperPrompt = text
       return { model: 'claude-sonnet-5-5', reply: '{"wiki":null,"lootlemon":null}' }
     }),
-    /direct page/,
+    /useful page/,
   )
   assert.match(clipperPrompt, /repeater pistol/)
   assert.match(clipperPrompt, /lootlemon\.com\/weapon\//)
@@ -1067,19 +1095,41 @@ test('an applied Hellfire migration stays put unless the SQL changes', async () 
       shieldPrompt = text
       return { model: 'claude-sonnet-5-5', reply: '{"wiki":null,"lootlemon":null}' }
     }),
-    /direct page/,
+    /useful page/,
   )
   assert.match(shieldPrompt, /Tediore shield/)
+  assert.match(shieldPrompt, /no page of its own/)
   assert.match(shieldPrompt, /lootlemon\.com\/shield\//)
+  const foundShield = await findPages(shield, async () => ({
+    model: 'claude-sonnet-5-5',
+    reply: JSON.stringify({
+      wiki: [
+        'https://borderlands.fandom.com/wiki/Shields/Borderlands',
+        'https://borderlands.fandom.com/wiki/Category:Shields',
+        'https://borderlands.fandom.com/wiki/Special:Search',
+      ],
+      lootlemon: [
+        'https://www.lootlemon.com/shield/panacea-shield-bl1',
+        'https://www.lootlemon.com/search?q=healing',
+      ],
+    }),
+  }))
+  assert.deepEqual(
+    foundShield.sources.map((row) => row.url).sort(),
+    [
+      'https://borderlands.fandom.com/wiki/Shields/Borderlands',
+      'https://www.lootlemon.com/shield/panacea-shield-bl1',
+    ],
+  )
   saveDraft(shield, {
     summary: 'Healing Shield restores health while it holds.',
     description: 'The recharge is the heal.',
     manufacturer: 'Tediore',
   })
   approveDraft(shield)
-  const shieldSql = migrationView(shield, { catalogue: { ...empty, subtypeId: null, manufacturerId: 'tediore' } })
+  const shieldSql = migrationView(shield, { catalogue: { ...empty, subtypeId: 'healing', manufacturerId: 'tediore' } })
   assert.match(shieldSql.filename, /_DATA_bl1_healing-shield\.sql$/)
-  assert.match(shieldSql.sql, /'healing-shield', 'borderlands', NULL, 'healing-shield', 'Healing Shield', 'shield', NULL/)
+  assert.match(shieldSql.sql, /'healing-shield', 'borderlands', NULL, 'healing-shield', 'Healing Shield', 'shield', 'healing'/)
   assert.match(shieldSql.sql, /borderlands\/shields\/healing-shield\.png/)
   assert.match(shieldSql.sql, /'tediore'/)
   assert.doesNotMatch(shieldSql.sql, /item_elements/)

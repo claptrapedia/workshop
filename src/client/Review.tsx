@@ -86,7 +86,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
     <Box sx={{ mt: 3 }}>
       <Typography variant="subtitle2">{view.name} draft</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Find pages stores the URLs and stops. Fetch captures them. Write draft uses the selected agent.
+        Find pages stores the useful URLs and stops. A common item may have no page of its own. Fetch captures them. Write draft uses the selected agent.
       </Typography>
       {busy && (
         <Box sx={{ mb: 1.5 }}>
@@ -207,7 +207,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
             </>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Fetch {view.name}’s own page, then write the draft. A shared page does not stand in for it.
+              Fetch a saved page, then write the draft. A common item may use an overview or an example.
             </Typography>
           )}
         </Box>
