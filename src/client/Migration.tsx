@@ -1,5 +1,5 @@
 import { Box, Button, LinearProgress, Typography } from '@mui/material'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from './api.ts'
 import { exportLabel } from './export-label.ts'
@@ -11,11 +11,31 @@ export function Migration({ id }: { id: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
+  const busyRef = useRef(false)
+  const loaded = useRef(false)
+  busyRef.current = Boolean(busy)
 
   useEffect(() => {
-    api<MigrationView>(`/api/migration?id=${encodeURIComponent(id)}`)
-      .then(setView)
-      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))
+    let live = true
+    loaded.current = false
+    const pull = () => {
+      if (busyRef.current) return
+      api<MigrationView>(`/api/migration?id=${encodeURIComponent(id)}`)
+        .then((next) => {
+          if (!live || busyRef.current) return
+          loaded.current = true
+          setView((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next))
+        })
+        .catch((caught: unknown) => {
+          if (live && !loaded.current) setError(caught instanceof Error ? caught.message : String(caught))
+        })
+    }
+    pull()
+    const timer = setInterval(pull, 1000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
   }, [id])
 
   function run(label: string, work: Promise<MigrationView | { output: string }>) {

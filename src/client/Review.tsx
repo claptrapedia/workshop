@@ -46,14 +46,47 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
   const [draft, setDraft] = useState<WeaponDraft | null>(null)
   const [capture, setCapture] = useState<{ title: string; text: string } | null>(null)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  const seenDraft = useRef<string | null>(null)
+  const epoch = useRef(0)
 
   useEffect(() => {
-    api<ResearchView>(`/api/research?id=${encodeURIComponent(id)}`)
-      .then((next) => {
-        setView(next)
-        setDraft(next.draft)
-      })
-      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))
+    let live = true
+    seenDraft.current = null
+    epoch.current = 0
+    const pull = () => {
+      const started = epoch.current
+      api<ResearchView>(`/api/research?id=${encodeURIComponent(id)}`)
+        .then((next) => {
+          if (!live || started !== epoch.current) return
+          const incoming = JSON.stringify(next.draft)
+          const previous = seenDraft.current
+          seenDraft.current = incoming
+          setView((current) => {
+            if (!current) return next
+            const same =
+              current.canWrite === next.canWrite &&
+              JSON.stringify(current.sources) === JSON.stringify(next.sources) &&
+              JSON.stringify(current.shared) === JSON.stringify(next.shared) &&
+              JSON.stringify(current.scopes) === JSON.stringify(next.scopes)
+            return same ? current : next
+          })
+          setDraft((current) => {
+            const key = current == null ? null : JSON.stringify(current)
+            if (key != null && key !== previous && key !== incoming) return current
+            if (key === incoming) return current
+            return next.draft
+          })
+        })
+        .catch((caught: unknown) => {
+          if (live && seenDraft.current == null) setError(caught instanceof Error ? caught.message : String(caught))
+        })
+    }
+    pull()
+    const timer = setInterval(pull, 1000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
   }, [id])
 
   useEffect(() => {
@@ -61,6 +94,8 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
   }, [error])
 
   function apply(next: ResearchView) {
+    epoch.current += 1
+    seenDraft.current = JSON.stringify(next.draft)
     setView(next)
     setDraft(next.draft)
   }
