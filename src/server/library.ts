@@ -3,6 +3,7 @@ import path from 'node:path'
 import { paths } from './config.ts'
 import { all, now, one, run, tx } from './store/db.ts'
 import { matchImage } from './images.ts'
+import { baseAsRow } from './research/base.ts'
 import { groupKey } from '../shared/groups.ts'
 import type { CandidateDetail, GroupNode, ListRow, RawRecord } from '../shared/types.ts'
 import {
@@ -268,6 +269,14 @@ export function rawRecords(candidateId: string): RawRecord[] {
 }
 
 export function findRow(id: string): Row | null {
+  if (id.startsWith('base:')) {
+    const row = baseAsRow(id)
+    if (!row) return null
+    const d = one<{ status: string }>('SELECT status FROM drafts WHERE candidate_id = ?', id)
+    const a = one<{ step: string }>('SELECT step FROM attention WHERE candidate_id = ?', id)
+    row.status = a ? 'needs_attention' : d?.status === 'exported' ? 'exported' : d?.status === 'approved' ? 'approved' : d ? 'drafted' : 'not_started'
+    return row
+  }
   return loadRows().find((r) => r.id === id) ?? null
 }
 

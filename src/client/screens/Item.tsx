@@ -212,8 +212,8 @@ export default function Item() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <Box component={Link} to="/" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontFamily: MONO, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.14em', color: C.mutedFg, '&:hover': { color: C.primary } }}>
-          <ArrowLeft size={12} /> Library
+        <Box component={Link} to={item.group === 'base' ? '/catalogue' : '/'} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontFamily: MONO, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.14em', color: C.mutedFg, '&:hover': { color: C.primary } }}>
+          <ArrowLeft size={12} /> {item.group === 'base' ? 'Catalogue' : 'Library'}
         </Box>
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', lg: 'row' }, gap: 2, alignItems: { lg: 'flex-end' }, justifyContent: { lg: 'space-between' } }}>
           <Box sx={{ minWidth: 0 }}>
@@ -230,7 +230,7 @@ export default function Item() {
             ) : (
               <>
                 <ItemWork.Actions item={item} />
-                <Button variant="text" startIcon={<Trash2 />} onClick={() => void act(() => post(`/api/candidates/${encodeURIComponent(item.id)}/delete`, {}))} sx={{ '&:hover': { color: C.danger, bgcolor: 'rgba(255,0,85,0.08)' } }}>Delete</Button>
+                {item.group !== 'base' && <Button variant="text" startIcon={<Trash2 />} onClick={() => void act(() => post(`/api/candidates/${encodeURIComponent(item.id)}/delete`, {}))} sx={{ '&:hover': { color: C.danger, bgcolor: 'rgba(255,0,85,0.08)' } }}>Delete</Button>}
               </>
             )}
           </Box>
@@ -253,7 +253,7 @@ export default function Item() {
               <Chip tone={item.origin ? 'violet' : 'muted'}>{originLabel(item.origin)}</Chip>
               <StatusTag status={item.status} />
             </Box>
-            {!item.removed && <RenameField key={item.name} item={item} />}
+            {!item.removed && item.group !== 'base' && <RenameField key={item.name} item={item} />}
             {!item.removed && (item.itemType || item.group === 'other') && <TypeCorrection item={item} />}
             {item.duplicates.length > 0 && (
               <Box sx={{ fontSize: 14, color: C.mutedFg }}>

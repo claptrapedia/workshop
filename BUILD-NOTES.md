@@ -76,3 +76,27 @@ The store lives in `.data/store` (git-ignored). The tests use the capture zip at
 - **Check for updates** walks every saved URL once (each item's own pages, then each shared URL). Wiki: the revision id from the API, before downloading anything. Other pages: ETag or Last-Modified with a HEAD request; with neither, the rendered page's fact hash. Unchanged is skipped without calling the agent. Changed is marked for recapture. With Refetch on, the page is captured again and the fact check decides.
 - **A recapture whose facts changed** (from Fetch, the extension, or a Refetch): the agent rewrites the exported items that read that page, and `src/server/migrate/auto.ts` approves the revision, tests it on 5433 and writes `<timestamp>_DATA_bl1_<id>_update.sql` only if the test passes. A change that is only wording produces no file. Nothing is applied to 5432 and nothing is committed.
 - Live check on 2026-11-29: Find pages over the 14 SMGs ran unattended, paused and resumed, and continued after a server restart from the next item.
+
+## Chunks 7, 8 and 11 · One weapon card, the rest of the card, parts
+
+These tables come from the same item draft; the facts call returns them and `src/server/sql/plan.ts` writes them.
+
+- **Rolls** (`item_rolls`): the one card a page shows. A weapon needs level, damage, accuracy, fire rate and magazine; a shield capacity and recharge rate; a grenade mod damage, or the roll is dropped with a note. `projectiles` and `multiplier` are written only when the card picked a value inside a spread. A Borderlands 1 shield's recharge delay is always null. Class mods and artifacts have no roll.
+- **Stat ranges** (`item_stat_ranges`): accuracy, fire rate and magazine on a weapon. Never damage, capacity or recharge rate.
+- **Where the card comes from**: the wiki keeps Borderlands 1 example cards on the article's Talk page. Find pages checks the Talk page of each stored wiki article through the API and adds it when it holds card tables. Live, Hellfire came back with a level 22 card (damage 66, accuracy 78.7, fire rate 6.9, magazine 36). The agent took the first row, not the highest level it was asked for, and says which card under conflicts.
+- **Card text** (chunk 8): `item_skills` with the character, `item_abilities` in card order, one red `item_flavours` row with the quote as printed, `prefixes`, `aliases` (the extract name after a rename), `item_tags` only for a word that is not a keyword, and `keywords` only for a new word with exactly one target. A published keyword is never pointed at a second target.
+- **Parts** (chunk 11): the part id is the subtype plus the part name (`smg-body-2`), so the same body on a second SMG reuses the row, while Body_2 on a repeater is a different row. Modifier lines are stored as printed. `item_part_slots` and `item_parts` attach them. The slot must already be a published `part_slots` row; none is inserted.
+
+## Chunks 9 and 10 · One enemy, one place, one mission; one drop
+
+- `src/server/research/write-other.ts` drafts enemies, locations and missions with the same two calls. An enemy whose path has `Named` stays `named` until a page says `boss`. Family and rank must be published ids; anything else is left null and listed for review. A mission lists the named enemies it sends you to fight.
+- `src/server/sql/plan-other.ts` writes `enemies`, `locations`, `missions` and `mission_enemies`. Names are resolved (`resolve.ts`) to the approved draft or the published row of that name. A name that is neither is held back with a note, never invented.
+- **Drops**: a dedicated source is its own `drops` row (enemy, location or mission set, `pool_id` null). A world pool is a separate row with only `pool_id`. There is no chance column. Removing a source is an explicit entry in the draft's "drop sources to remove", written as a `DELETE` of that one row, with the down section putting it back. Other sources are untouched.
+
+## Chunk 12 · The long text
+
+- **Catalogue** screen: every row the base migration published, grouped by table, showing which still has a null `description` (and `card_line` on an element). On this catalogue that was 192 of 201 rows on 2026-11-29.
+- A base row opens on the same review screen as a candidate (Find pages, sources, captures, the draft, approve, queue). Character, skill and manufacturer candidates in the working set stand for their published row.
+- The agent writes only the description that is null (and a missing card line). A published summary, description or number is kept as it is. The statement updates only that column and carries the published values for the rest.
+- **Write the long text** runs the full job over every published row that still needs text.
+- Live check: Lilith's description was written from her wiki and LootLemon pages. The agent flagged a conflict between the wiki's six Sirens and the manual's thirteen rather than picking one.

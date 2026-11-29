@@ -12,6 +12,7 @@ import type { AgentId } from '../../shared/types.ts'
 const NAV = [
   { to: '/', label: 'Library' },
   { to: '/sources', label: 'Sources' },
+  { to: '/catalogue', label: 'Catalogue' },
   { to: '/queue', label: 'Queue' },
   { to: '/log', label: 'Log' },
   { to: '/settings', label: 'Settings' },

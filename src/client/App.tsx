@@ -13,6 +13,7 @@ import Log from './screens/Log.tsx'
 import Settings from './screens/Settings.tsx'
 import Sources from './screens/Sources.tsx'
 import Queue from './screens/Queue.tsx'
+import Catalogue from './screens/Catalogue.tsx'
 import { useWork } from './work.tsx'
 import { C } from './theme.ts'
 
@@ -61,6 +62,7 @@ export default function App() {
                   <Route path="/items/:id" element={<Item />} />
                   <Route path="/sources" element={<Sources />} />
                   <Route path="/queue" element={<Queue />} />
+                  <Route path="/catalogue" element={<Catalogue />} />
                   <Route path="/log" element={<Log />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="*" element={<Navigate to="/" replace />} />

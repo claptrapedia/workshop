@@ -14,6 +14,11 @@ import { fetchWithReport } from './routes/sources.ts'
 import { findWithReport, writeWithReport } from './routes/research.ts'
 import { invalidate, log, setRun } from './work.ts'
 import { ITEM_TYPE_IDS } from '../shared/vocab.ts'
+import { allCachedBase } from './research/base.ts'
+
+function baseKeysNeeding(): string[] {
+  return allCachedBase().filter((b) => b.needs.length).map((b) => b.key)
+}
 import type { RunInfo } from '../shared/types.ts'
 
 /**
@@ -29,6 +34,7 @@ export type Scope =
   | { kind: 'subtype'; itemType: string; subtype: string }
   | { kind: 'item'; id: string }
   | { kind: 'from'; group: string | null; from: string | null }
+  | { kind: 'base'; keys?: string[] }
 
 type RunRow = {
   id: number
@@ -48,7 +54,7 @@ type RunRow = {
   error: string | null
 }
 
-const DRAFTABLE = new Set([...ITEM_TYPE_IDS, 'enemy', 'location', 'mission', 'character', 'skill', 'manufacturer'])
+const DRAFTABLE = new Set([...ITEM_TYPE_IDS, 'enemy', 'location', 'mission', 'character', 'skill', 'manufacturer', 'base'])
 
 /** The network steps. Tests replace them. */
 export const runDeps = {
@@ -129,6 +135,10 @@ export function itemsFor(scope: Scope, job: Job): { ids: string[]; label: string
       const r = findRow(scope.id)
       if (!r) throw new Error(`There is no candidate ${scope.id}.`)
       return { ids: [r.id], label: `${name} · ${r.name}` }
+    }
+    case 'base': {
+      const keys = scope.keys ?? baseKeysNeeding()
+      return { ids: keys, label: `${name} · the long text on published rows` }
     }
     case 'from': {
       const start = scope.from ? findRow(scope.from) : null

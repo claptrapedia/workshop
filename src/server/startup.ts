@@ -7,6 +7,12 @@ import { storeReady } from './extract/import.ts'
 export async function startup(): Promise<void> {
   refreshImages()
   setStopHook(stopAllRuns)
+  try {
+    const { loadBaseRows } = await import('./research/base.ts')
+    await loadBaseRows()
+  } catch {
+    /* the catalogue database is down; the Catalogue screen says so */
+  }
   if (storeReady()) {
     publishRun()
     resumeAfterRestart()

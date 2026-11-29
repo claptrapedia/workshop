@@ -205,6 +205,15 @@ export function researchRoutes(router: Router): void {
     return { ok: true }
   })
 
+  router.get('/api/base', async () => {
+    const { loadBaseRows, BASE_TABLES } = await import('../research/base.ts')
+    const rows = await loadBaseRows()
+    return {
+      tables: BASE_TABLES.map((t) => ({ table: t.table, label: t.label })),
+      rows: rows.map((b) => ({ ...b, status: findRow(b.key)?.status ?? 'not_started' })),
+    }
+  })
+
   router.get('/api/scopes', async () => {
     let elements: { id: string; name: string }[] = []
     let manufacturers: { id: string; name: string }[] = []

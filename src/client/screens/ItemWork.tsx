@@ -28,7 +28,7 @@ function useSources(id: string) {
   return useQuery({ queryKey: [...KEYS.sources, id], queryFn: () => get<SourcesData>(`/api/candidates/${enc(id)}/sources`) })
 }
 
-const RESEARCHABLE = new Set(['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact', 'enemy', 'location', 'mission', 'character', 'skill', 'manufacturer'])
+const RESEARCHABLE = new Set(['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact', 'enemy', 'location', 'mission', 'character', 'skill', 'manufacturer', 'base'])
 
 /* ------------------------------------------------------------------ */
 /* Header actions                                                      */
@@ -190,7 +190,8 @@ function SourcedBy({ draft, set }: { draft: ItemDraft; set: (patch: Partial<Item
         {draft.drops.pools.length > 0 && <Box sx={{ fontSize: 14 }}><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, color: C.mutedFg, mr: 1 }}>world pools</Box>{draft.drops.pools.join(', ')}</Box>}
         {!draft.drops.enemies.length && !draft.drops.locations.length && !draft.drops.missions.length && !draft.drops.pools.length && <Box sx={{ fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.6)' }}>no source in the evidence</Box>}
       </Box>
-      <JsonSection label="drops (edit)" value={draft.drops} onChange={(v) => set({ drops: v as ItemDraft['drops'] })} />
+      <JsonSection label="drops (edit)" value={draft.drops} onChange={(v) => set({ drops: v as ItemDraft['drops'] })} hint="By name; the id is the published row or the approved draft with that name. There is no drop chance." />
+      <JsonSection label="drop sources to remove" value={draft.drops_removed ?? []} onChange={(v) => set({ drops_removed: v as ItemDraft['drops_removed'] })} hint={'An explicit removal of a published drop, such as [{"enemy_id": "bone-head"}] or [{"pool_id": "smg"}]. Other sources stay.'} />
     </Box>
   )
 }
@@ -199,7 +200,8 @@ function GenericFields({ draft, set, published }: { draft: Exclude<Draft, ItemDr
   const rest = Object.fromEntries(Object.entries(draft).filter(([k]) => !['kind', 'summary', 'description', 'notes', 'card_line', 'conflicts'].includes(k)))
   return (
     <>
-      <TextField label="summary" rows={2} value={draft.summary ?? null} onChange={(v) => set({ summary: v })} published={published ? published.summary : undefined} />
+      <TextField label="summary" rows={2} value={draft.summary ?? null} onChange={(v) => set({ summary: v })} published={published ? published.summary : undefined} disabled={draft.kind === 'base'} />
+      {draft.kind === 'base' && <Box sx={{ mt: -1, fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.6)' }}>The published summary stays. Only the description that is still null is written.</Box>}
       <TextField label="description" rows={8} value={draft.description} onChange={(v) => set({ description: v })} published={published ? published.description : undefined} />
       {draft.kind === 'base' && <TextField label="card_line" rows={1} value={draft.card_line} onChange={(v) => set({ card_line: v })} published={published ? published.card_line : undefined} />}
       <JsonSection label="facts" value={rest} onChange={(v) => set(v as Record<string, unknown>)} />
