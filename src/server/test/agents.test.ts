@@ -13,7 +13,7 @@ import { tempStore } from './helpers.ts'
 const store = tempStore('agents')
 const bin = path.join(store, 'bin')
 fs.mkdirSync(bin, { recursive: true })
-process.env.WORKSHOP_HANG_MS = '400'
+process.env.WORKSHOP_HANG_MS = '2000'
 process.env.PATH = `${bin}:/usr/bin:/bin`
 
 const claudeStub = `#!/bin/sh
@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do if [ "$1" = "--model" ]; then model="$2"; fi; shift; done
 case "$FAKE_CLAUDE" in
   ok) printf '{"type":"result","subtype":"success","is_error":false,"result":"claude says hi","modelUsage":{"%s":{}}}\\n' "$model" ;;
   fail) echo "boom from claude" >&2; exit 3 ;;
-  hang) sleep 5 ;;
+  hang) sleep 8 ;;
   reject) if [ "$model" = "sonnet" ]; then printf '{"type":"result","subtype":"success","is_error":false,"result":"substitute ok","modelUsage":{"claude-sonnet-x":{}}}\\n'; else echo "Error: model claude-sonnet-5-5 is not available" >&2; exit 1; fi ;;
 esac
 `
@@ -39,7 +39,7 @@ cat > /dev/null
 case "$FAKE_CODEX" in
   ok) echo "model: $model" >&2; printf 'codex says hi' > "$out" ;;
   fail) echo "codex broke" >&2; exit 2 ;;
-  hang) sleep 5 ;;
+  hang) sleep 8 ;;
 esac
 `
 fs.writeFileSync(path.join(bin, 'claude'), claudeStub, { mode: 0o755 })
