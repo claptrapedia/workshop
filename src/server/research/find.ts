@@ -1,7 +1,7 @@
 import { findRow, type Row } from '../library.ts'
 import { runAgentJson } from '../agents/run.ts'
 import { normaliseUrl, siteOf } from '../sources/captures.ts'
-import { cardTalkPage, wikiRevision, wikiTitle } from '../sources/wiki.ts'
+import { cardTalkPage, wikiRevision, wikiSearch, wikiTitle } from '../sources/wiki.ts'
 import { addSource, scopesOf, sourceRows } from './sources.ts'
 import { describeRow } from './evidence.ts'
 import { getDraft } from './drafts.ts'
@@ -45,7 +45,7 @@ function kindHint(row: Row): string {
   }
 }
 
-export function findPrompt(row: Row, rejected: string[], existing: string[]): string {
+export function findPrompt(row: Row, rejected: string[], existing: string[], wikiHits: { title: string; url: string; snippet: string }[] = []): string {
   return `You are researching one entry for Claptrapedia, a catalogue of Borderlands 1 (Game of the Year Enhanced, including the four DLCs).
 
 Find the pages on LootLemon (www.lootlemon.com) and on the Borderlands Wiki on Fandom (borderlands.fandom.com) that describe this ${kindHint(row)} in Borderlands 1.
@@ -62,6 +62,8 @@ ${row.group === 'base' || row.group === 'manufacturer' || row.group === 'charact
 - For an item, the wiki often keeps example item cards (level, damage, accuracy, fire rate, magazine, capacity) on the article's Talk page. When the article says examples are on the talk page, or the talk page holds item cards, include that Talk page as well.
 - Usually there is one wiki page and one LootLemon page. LootLemon does not cover enemies, places or missions, so for those the wiki is usually the only source.
 ${rejected.length ? `- The operator rejected these for this entity. Do not return them:\n${rejected.map((u) => `  - ${u}`).join('\n')}\n` : ''}${existing.length ? `- Already stored (you may return them again):\n${existing.map((u) => `  - ${u}`).join('\n')}\n` : ''}
+- Fandom often refuses automated page fetches (HTTP 402 or 403). That does not mean the page is missing: return a wiki address you saw in search results or in the list below, and the workshop checks it through the wiki's API.
+${wikiHits.length ? `\nWIKI SEARCH RESULTS for "${row.name}" (from the wiki's own search API; every title here exists):\n${wikiHits.map((h) => `- ${h.url}${h.snippet ? ` · ${h.snippet}` : ''}`).join('\n')}\n` : ''}
 Reply with JSON only, no prose around it:
 {"pages": [{"url": "https://...", "why": "one short line"}], "none_reason": "only when pages is empty: why nothing was found"}`
 }
@@ -86,6 +88,11 @@ export async function pageExists(url: string): Promise<{ ok: boolean; why: strin
 
 let check: (url: string) => Promise<{ ok: boolean; why: string }> = pageExists
 let talkCheck: (url: string) => Promise<string | null> = cardTalkPage
+let searchWiki: (text: string) => Promise<{ title: string; url: string; snippet: string }[]> = (text) => wikiSearch(text)
+/** Tests replace the wiki search so they do not touch the network. */
+export function setWikiSearch(fn: typeof searchWiki): void {
+  searchWiki = fn
+}
 /** Tests replace the Talk page lookup so they do not touch the network. */
 export function setTalkCheck(fn: typeof cardTalkPage): void {
   talkCheck = fn
@@ -103,7 +110,8 @@ export async function findPages(id: string): Promise<FindResult> {
   const rows = sourceRows(id)
   const rejected = rows.filter((r) => r.state === 'rejected').map((r) => r.url)
   const existing = rows.filter((r) => r.state === 'active').map((r) => r.url)
-  const result = await runAgentJson({ prompt: findPrompt(row, rejected, existing), step: `finding pages for ${row.name}`, candidateId: id, web: true }, validate)
+  const wikiHits = await searchWiki(row.name)
+  const result = await runAgentJson({ prompt: findPrompt(row, rejected, existing, wikiHits), step: `finding pages for ${row.name}`, candidateId: id, web: true }, validate)
   const scopes = scopesOf(row, getDraft(id)?.data ?? null)
   const out: FindResult = { stored: [], rejected: [], shared: [], dropped: [], agent: result.agent, model: result.model, noneReason: result.value.none_reason ?? null }
   for (const page of result.value.pages) {

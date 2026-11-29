@@ -4,7 +4,7 @@ import { schemaForPrompt } from '../catalogue/schema.ts'
 import { capturesText, describeRow, gatherEvidence, type Evidence } from './evidence.ts'
 import { getDraft, saveProposal } from './drafts.ts'
 import { sha256 } from '../sources/text.ts'
-import { GAME_ID, ITEM_TYPE_IDS, slugify } from '../../shared/vocab.ts'
+import { GAME_ID, ITEM_TYPE_IDS, ORIGINS, slugify } from '../../shared/vocab.ts'
 import { emptyRoll, type Draft, type ItemDraft } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
 
@@ -27,7 +27,7 @@ function list(items: { id: string; name: string }[]): string {
 function vocabFor(row: Row, v: Vocab, typeId: string | null): string {
   const lines = [
     `item types: weapon, shield, grenade-mod, class-mod, artifact`,
-    `item subtypes: ${v.itemSubtypes.map((s) => `${s.item_type_id}/${s.id}`).join(', ')}`,
+    ...['weapon', 'shield', 'grenade-mod'].map((t) => `subtype_id values for a ${t}: ${v.itemSubtypes.filter((s) => s.item_type_id === t).map((s) => `${s.id} (${s.name})`).join(', ')}`),
     `manufacturers: ${list(v.manufacturers)}`,
     `rarities: ${list(v.rarities)}`,
     `elements: ${list(v.elements)}`,
@@ -120,6 +120,18 @@ const int = (v: unknown): number | null => {
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
 
+/**
+ * The extract's origin is an extracted fact. A website does not override it: when a page names
+ * a different pack, the extract wins and the disagreement is listed for the operator.
+ */
+export function originDlc(row: Pick<Row, 'origin'>, proposed: string | null, conflicts: string[]): string | null {
+  const fromExtract = ORIGINS[row.origin ?? '']?.dlcId ?? null
+  if (proposed !== fromExtract) {
+    conflicts.push(`A page suggests ${proposed ? `DLC ${proposed}` : 'the base game'}, but the extract places this in ${fromExtract ? `DLC ${fromExtract}` : 'the base game'}. The extract wins until you accept the page.`)
+  }
+  return fromExtract
+}
+
 /** Keeps the facts inside the published vocabulary. An unknown id is dropped and recorded as a conflict. */
 export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab): ItemFacts {
   const conflicts = arr<string>(raw.conflicts).filter((c) => typeof c === 'string')
@@ -137,7 +149,8 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
   const subIds = new Set(v.itemSubtypes.filter((s) => s.item_type_id === typeId).map((s) => s.id))
   const needsSub = typeId === 'weapon' || typeId === 'shield' || typeId === 'grenade-mod'
   const needsChar = typeId === 'class-mod' || typeId === 'artifact'
-  const subtype = needsSub ? known('subtype', raw.subtype_id ?? row.subtype, subIds) ?? (row.subtype && subIds.has(row.subtype) ? row.subtype : null) : null
+  const rawSub = str(raw.subtype_id ?? row.subtype)
+  const subtype = needsSub ? known('subtype', rawSub?.includes('/') ? rawSub.split('/').pop() : rawSub, subIds) ?? (row.subtype && subIds.has(row.subtype) ? row.subtype : null) : null
   if (needsSub && !subtype) conflicts.push(`A ${typeId} needs a subtype and the evidence did not settle one.`)
   const character = needsChar ? known('character', raw.character_id ?? row.characterId, new Set(v.characters.map((c) => c.id))) ?? row.characterId : null
   if (needsChar && !character) conflicts.push(`A ${typeId} needs a character and the evidence did not settle one.`)
@@ -177,7 +190,7 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
     item_type_id: typeId,
     subtype_id: subtype,
     character_id: character,
-    dlc_id: known('dlc', raw.dlc_id, new Set(v.dlcs.map((d) => d.id))),
+    dlc_id: originDlc(row, known('dlc', raw.dlc_id, new Set(v.dlcs.map((d) => d.id))), conflicts),
     plain: raw.plain === true,
     projectile_min: typeId === 'weapon' ? int(raw.projectile_min) : null,
     projectile_max: typeId === 'weapon' ? int(raw.projectile_max) : null,

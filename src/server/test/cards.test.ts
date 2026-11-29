@@ -145,3 +145,20 @@ describe('chunk 11 · parts', () => {
     assert.equal(facts.parts[0]!.part_id, 'repeater-pistol-body-2')
   })
 })
+
+describe('extracted facts win over a website', () => {
+  test("the extract's origin sets dlc_id; a page that disagrees is listed, not used", () => {
+    const conflicts: string[] = []
+    assert.equal(write.originDlc({ origin: '' }, 'general-knoxx', conflicts), null)
+    assert.match(conflicts[0]!, /extract places this in the base game/)
+    assert.equal(write.originDlc({ origin: 'dlc3' }, 'general-knoxx', []), 'general-knoxx')
+    assert.equal(write.originDlc({ origin: 'dlc1' }, null, []), 'zombie-island')
+  })
+})
+
+describe('subtype ids', () => {
+  test('a subtype written as type/subtype is read as the subtype id', () => {
+    const facts = write.cleanItemFacts({ item_type_id: 'shield', subtype_id: 'shield/healing' }, { itemType: 'shield', subtype: null, characterId: null } as Row, TEST_VOCAB)
+    assert.equal(facts.subtype_id, 'healing')
+  })
+})

@@ -1,4 +1,3 @@
-import { query } from '../catalogue/db.ts'
 import { planDeps, rowOp, type Plan, type Ref, type RowOp } from './plan.ts'
 import { resolveRef } from './resolve.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
@@ -62,6 +61,5 @@ export async function planOther(draft: Draft, _maxChunk = 99): Promise<Plan> {
     if (op) ops.push(op)
     return { entry: `${draft.table}:${draft.id}`, ops, refs, notes }
   }
-  void query
   throw new Error('Unknown draft kind.')
 }

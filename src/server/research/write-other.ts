@@ -3,7 +3,7 @@ import { vocab, type Vocab } from '../catalogue/db.ts'
 import { schemaForPrompt } from '../catalogue/schema.ts'
 import { capturesText, describeRow, gatherEvidence } from './evidence.ts'
 import { saveProposal } from './drafts.ts'
-import { NoEvidence, STYLE, deps, inputsHash, type WriteResult } from './write.ts'
+import { NoEvidence, STYLE, deps, inputsHash, originDlc, type WriteResult } from './write.ts'
 import { slugify } from '../../shared/vocab.ts'
 import type { EnemyDraft, LocationDraft, MissionDraft, SourceRef } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
@@ -119,8 +119,9 @@ export async function writeOtherDraft(id: string, onStep?: (label: string) => vo
   const f = facts.value
   const conflicts = arr<string>(f.conflicts).filter((c) => typeof c === 'string')
   const dlc = str(f.dlc_id)
-  const dlcId = dlc && v.dlcs.some((d) => d.id === dlc) ? dlc : null
-  if (dlc && !dlcId) conflicts.push(`The agent proposed dlc "${dlc}", which is not a published id. Left out.`)
+  const known = dlc && v.dlcs.some((d) => d.id === dlc) ? dlc : null
+  if (dlc && !known) conflicts.push(`The agent proposed dlc "${dlc}", which is not a published id. Left out.`)
+  const dlcId = originDlc(row, known, conflicts)
 
   onStep?.(`Waiting on the agent: writing the ${row.name} prose`)
   const prose = await runAgentJson({ prompt: prosePrompt(kind, row.name, f, published), step: `writing the ${row.name} prose`, candidateId: id, effort: 'low', agent: facts.agent }, (raw) => {

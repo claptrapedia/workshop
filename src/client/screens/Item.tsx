@@ -180,6 +180,25 @@ function GameData({ item }: { item: CandidateDetail }) {
   )
 }
 
+function PublishedRow({ item }: { item: CandidateDetail }) {
+  const { data: rows } = useQuery({ queryKey: ['base'], queryFn: () => get<{ rows: { key: string; table: string; id: string; parent: string | null; name: string; summary: string | null; description: string | null; cardLine: string | null; needs: string[] }[] }>('/api/base') })
+  const b = rows?.rows.find((r) => r.key === item.id)
+  return (
+    <Panel title="Published row" kicker="read-only · from the catalogue" accent={C.violet} actions={<Chip>{b?.needs.length ? `${b.needs.join(', ')} null` : 'complete'}</Chip>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {b ? (
+        <>
+          <Facts rows={[['table', `catalogue.${b.table}`], ['id', b.id], ...(b.parent ? ([['parent', b.parent]] as [string, string][]) : []), ['name', b.name]]} />
+          <Box><Kicker>summary</Kicker><Box sx={{ mt: 0.5, fontSize: 15, lineHeight: 1.6 }}>{b.summary ?? '—'}</Box></Box>
+          <Box><Kicker>description</Kicker><Box sx={{ mt: 0.5, fontSize: 15, lineHeight: 1.6, color: b.description ? C.foreground : C.mutedFg }}>{b.description ?? 'null: this pass writes it'}</Box></Box>
+          {b.table === 'elements' && <Box><Kicker>card_line</Kicker><Box sx={{ mt: 0.5, fontFamily: MONO, fontSize: 14, color: b.cardLine ? C.foreground : C.mutedFg }}>{b.cardLine ?? 'null'}</Box></Box>}
+        </>
+      ) : (
+        <Box sx={{ color: C.mutedFg }}>Reading the catalogue…</Box>
+      )}
+    </Panel>
+  )
+}
+
 export function AttentionPanel({ item }: { item: CandidateDetail }) {
   const { report } = useWork()
   const act = useAction()
@@ -221,7 +240,7 @@ export default function Item() {
               {item.name || '(no name)'}
             </Box>
             <Box sx={{ mt: 1, fontFamily: MONO, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.14em', color: C.mutedFg }}>
-              extract name · {item.extractName || '—'}
+              {item.group === 'base' ? item.pathOriginal : `extract name · ${item.extractName || '—'}`}
             </Box>
           </Box>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
@@ -266,7 +285,7 @@ export default function Item() {
         </Box>
       </Box>
       <AttentionPanel item={item} />
-      <ItemWork.Panels item={item} gameData={<GameData item={item} />} />
+      <ItemWork.Panels item={item} gameData={item.group === 'base' ? <PublishedRow item={item} /> : <GameData item={item} />} />
     </Box>
   )
 }

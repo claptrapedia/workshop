@@ -4,7 +4,7 @@ import { requireCheckout } from '../catalogue/schema.ts'
 import { findRow } from '../library.ts'
 import { approveDraft, getDraft, markExported } from '../research/drafts.ts'
 import { buildBatch, dbmateTest, newTimestamp, renderBatchFile, sha, type Entry } from './pipeline.ts'
-import { all, now, run } from '../store/db.ts'
+import { now, run } from '../store/db.ts'
 import { log } from '../work.ts'
 
 /**
@@ -51,6 +51,5 @@ export async function autoMigrate(candidateIds: string[]): Promise<{ file: strin
   run('INSERT INTO exports (file, path, sql_hash, selection, kind, images, at) VALUES (?, ?, ?, ?, ?, ?, ?)', fileName, dest, sha(sql), JSON.stringify(batch.entries), 'update', '[]', now())
   const models = entries.map((e) => getDraft(e.candidateId)?.proseModel).filter(Boolean).join(', ')
   log({ level: 'success', action: 'update', message: `${names} · facts changed. Tested update written: ${fileName}. Prose by ${models || 'the agent'}. Not applied and not committed.`, detail: result.output })
-  void all
   return { file: fileName, ok: true }
 }

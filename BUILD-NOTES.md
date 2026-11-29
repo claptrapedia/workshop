@@ -100,3 +100,27 @@ These tables come from the same item draft; the facts call returns them and `src
 - The agent writes only the description that is null (and a missing card line). A published summary, description or number is kept as it is. The statement updates only that column and carries the published values for the rest.
 - **Write the long text** runs the full job over every published row that still needs text.
 - Live check: Lilith's description was written from her wiki and LootLemon pages. The agent flagged a conflict between the wiki's six Sirens and the manual's thirteen rather than picking one.
+
+## End-to-end pass · 2026-11-29
+
+These ran live with Claude Code (Sonnet 5.5) against a scratch copy of the database checkout and a scratch site folder. Your `database` and `site` repos were not written, and your 5432 catalogue was only read.
+
+- **Full runs**, one item each: The Clipper, Healing Shield, Transfusion, Fireball, Shock (Lilith), Catalyst, Bone Head, Skag Gully, Bone Head's Theft, plus Hellfire and Lilith from earlier. Each took one to three minutes (Find pages, Fetch, facts, prose).
+- **What the live pass fixed**:
+  - Healing Shield found nothing. The agent's own fetches of Fandom get HTTP 402. Find pages now gives the agent the wiki's own search results (from the wiki API, which does answer the workshop) to choose from, and says a common item uses the Borderlands 1 overview page of its kind. It then picked `Shields/Borderlands`.
+  - The facts call wrote the subtype as `shield/healing`. The prompt now lists subtype ids per bucket, and that form is accepted.
+  - Fireball came back as General Knoxx DLC while the extract says base game. The extract's origin now always sets `dlc_id`, and a page that disagrees is listed under conflicts ("the extract wins until you accept the page").
+- **One batch** of all eleven approved revisions: 367 statements, no reference problems, passed on 5433 (366 inserts and one description update on Lilith, then a clean rollback), exported, and copied six card images to the scratch site (Hellfire's was already there and unchanged). Two drop sources were held back with a note because they are not catalogue rows yet (Nine-Toes for The Clipper, Shock Crystal Harvest for Shock). Bone Head's Theft wrote its `mission_enemies` row to Bone Head in the same batch, and The Clipper's drop at Skag Gully resolved to the location in the batch.
+
+## Things to know when you test
+
+- Start with `pnpm dev` and upload the zip. The store is `.data/` (git-ignored). Settings → Reset app takes you back to the splash.
+- Run the source proofs first (Sources screen). Install the extension from `src/extension` if you want **Open** to send selections back.
+- Settings → Agents → **Ask** checks the selected CLI. Switch the header to check the other.
+- A draft's **conflicts** list is where the agent says what it could not settle, and which example card it used for a roll. Read it before approving.
+- When a page names a source that is not a catalogue row yet (an enemy you have not exported), the drop is held back with a note in the SQL header rather than invented. Export that enemy, then requeue the item.
+- **Apply locally** runs `pnpm migrate` in your database checkout against 5432. I never clicked it.
+- Not done, by choice:
+  - Two fold totals differ from the spec while the end result matches (the fold count is 172, not 171; the working set is still 1,037).
+  - The agent sometimes picks the first example card rather than the highest level.
+  - A family or rank the agent names that is not published is left null for review, not added.

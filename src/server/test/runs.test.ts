@@ -28,6 +28,7 @@ before(() => {
   smgs = lib.listRows({ group: 'weapon/smg' }).map((r) => ({ id: r.id, name: r.name }))
   find.setPageCheck(async () => ({ ok: true, why: 'HTTP 200' }))
   find.setTalkCheck(async () => null)
+  find.setWikiSearch(async () => [])
   write.deps.vocab = async () => TEST_VOCAB
   write.deps.published = async () => null
   runs.runDeps.fetch = async (url, owner) => {

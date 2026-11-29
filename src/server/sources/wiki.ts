@@ -144,3 +144,13 @@ export async function cardTalkPage(articleUrl: string): Promise<string | null> {
   if (!text) return null
   return /table row|\|\s*level\s*=|\|\s*damage\s*=|\|\s*capacity\s*=/i.test(text) ? wikiUrl(talk) : null
 }
+
+/** The wiki's own search: article titles that exist, for the agent to choose from. */
+export async function wikiSearch(text: string, limit = 10): Promise<{ title: string; url: string; snippet: string }[]> {
+  try {
+    const data = await api<{ query: { search: { title: string; snippet?: string }[] } }>({ action: 'query', list: 'search', srsearch: text, srlimit: String(limit), srnamespace: '0' })
+    return data.query.search.map((r) => ({ title: r.title, url: wikiUrl(r.title), snippet: (r.snippet ?? '').replace(/<[^>]+>/g, '').slice(0, 140) }))
+  } catch {
+    return []
+  }
+}

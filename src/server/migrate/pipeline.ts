@@ -51,7 +51,9 @@ export function selectedEntries(onlySelected = true): Entry[] {
 }
 
 export function fileSlug(entries: Entry[]): string {
-  const ids = entries.map((e) => e.data.id.replace(/-/g, '_'))
+  // Items name the file first, then enemies, places and missions, then published rows.
+  const rank = (e: Entry) => ({ item: 0, enemy: 1, location: 2, mission: 3, base: 4 })[e.data.kind] ?? 5
+  const ids = [...entries].sort((a, b) => rank(a) - rank(b) || a.data.id.localeCompare(b.data.id)).map((e) => e.data.id.replace(/-/g, '_'))
   if (ids.length === 1) return `bl1_${ids[0]}`
   const joined = `bl1_${ids.join('_')}`
   return joined.length <= 60 ? joined : `bl1_${ids[0]}_and_${ids.length - 1}_more`
