@@ -26,3 +26,11 @@ The store lives in `.data/store` (git-ignored). The tests use the capture zip at
 - Snapshot export and import (check, confirm, previous copy), **Clear generated work**, **Reset app** with `CONFIRM`.
 - One work bar for the whole app, the line under it, the recent toggle and the log screen over `activity.jsonl`.
 - The earlier build (deleted in `70d7586`) was used as a reference for the reverse-engineered duplicate, fold and cull heuristics, because those encode the counts the spec states. Everything else is new.
+
+## Chunk 2 · Agents
+
+- `src/server/agents/run.ts` shells out to `claude -p --output-format json --model claude-sonnet-5-5 --effort medium` and `codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium`, prompt on stdin, from an empty working folder under the store's temp directory. Web search is on only for finding pages (`--tools WebSearch,WebFetch` / `-c web_search=live`); prose calls have no tools.
+- The model that ran is read from Claude Code's `modelUsage` and from Codex's `model:` header line.
+- A failed call tries the other CLI once; a call with no output for five minutes is killed as hung and tries the other CLI once; both failing throws with every stdout and stderr in full. A rejected model name is logged with the models that CLI lists and a substitute (`sonnet`, or the next `sol` model in Codex's cache) is used. A missing selected CLI is a hard error.
+- **Settings → Agents** sends one short prompt to the header's agent and shows the reply and the model. Checked live on 2026-11-29: Claude Code answered with `claude-sonnet-5-5` in 4.0s, Codex with `gpt-6.2-sol` in 6.1s.
+- Tests use stub `claude` and `codex` scripts on PATH for success, failure, hang, rejected model and missing CLI.

@@ -8,6 +8,7 @@ import { useAction } from '../work.tsx'
 import { C, MONO } from '../theme.ts'
 import { Chip, Kicker, PageHeader, Panel } from '../ui/kit.tsx'
 import { DatabasePanel } from './DatabasePanel.tsx'
+import { AgentsPanel } from './AgentsPanel.tsx'
 
 function SettingRow({ index, title, copy, hue, children }: { index: string; title: string; copy: string; hue: string; children: React.ReactNode }) {
   return (
@@ -90,6 +91,8 @@ export default function Settings() {
           <Button variant="outlined" startIcon={<Eraser />} onClick={() => void act(() => post('/api/clear-generated'))}>Clear generated work</Button>
         </SettingRow>
       </Panel>
+
+      <AgentsPanel />
 
       <DatabasePanel />
 
