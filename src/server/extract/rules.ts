@@ -399,32 +399,100 @@ const NOT_A_RECORD: Record<string, string> = {
   unknown: 'Unclassified seed. Not a catalogue record.',
 }
 
-/** A file whose title string belongs to a different gun, or a shared string that names the wrong character. */
-const NAME_FROM_FILE: [RegExp, string][] = [
-  [/titlem_maliwan1_plague$/, 'The Plague'],
-  [/titlem_hyperion1_executioner$/, 'Executioner'],
-  [/title_damage1_driver$/, 'Driver'],
-  [/adrenaline_brick$/, 'Adrenaline - Brick'],
-  [/adrenaline_lilith$/, 'Adrenaline - Lilith'],
+const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)] as number[])
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+  return d[a.length]![b.length]!
+}
+
+/**
+ * Spellings the file cannot give, and one row the file names by the wrong role. Everything
+ * else is renamed by the general rules below; this list only fixes how a name is written.
+ */
+const SPELLING: Record<string, string> = {
+  plague: 'The Plague',
+}
+const NAME_OVERRIDE: [RegExp, string][] = [
+  // The Crimson Lance driver's string reads Lance Infantry; the file says driver. Without this it
+  // would fold onto the infantry as a copy.
   [/pawn_balance_cldriver$/, 'Lance Driver'],
 ]
 
-/** A reskin whose file says which base enemy it copies. */
-const COPY_ONTO: [RegExp, RegExp][] = [
-  [/pawn_balance_clinfantry$/, /pawn_balance_infantry$/],
-  [/pawn_balance_clinfantrybadass$/, /pawn_balance_infantry_badass$/],
-  [/pawn_balance_cldefender$/, /pawn_balance_lance_defender$/],
-  [/pawn_balance_cldefenderbadass$/, /pawn_balance_lance_defender_badass$/],
-  [/pawn_balance_clengineer$/, /pawn_balance_lance_engineer$/],
-  [/pawn_balance_clengineerbadass$/, /pawn_balance_lance_engineer_badass$/],
-  [/pawn_balance_clroyalguard$/, /pawn_balance_royalguard$/],
-  [/frindlyguard$/, /hyperionguard$/],
-  [/hyperionfriendly$/, /hyperionsoldier$/],
-  [/friendlytech$/, /hyperiontech$/],
-  [/gatling_friendly$/, /pawn_balance_turret_gatling$/],
-  [/scythid_poison$/, /scythid_corrosive$/],
+/**
+ * A weapon title whose string belongs to a different gun is renamed from its file: the title
+ * string is shared with another weapon title, and the file's own name is not a spelling of it
+ * (The Plague's file says Crux, Executioner's says Invader, Driver's says Thunder).
+ */
+function wrongTitleRenames(pass: Pass): void {
+  const titles = [...pass.byId.values()].filter((c) => c.className === 'WeaponNamePartDefinition')
+  const uses = new Map<string, number>()
+  for (const t of titles) uses.set(flat(t.extractName), (uses.get(flat(t.extractName)) ?? 0) + 1)
+  for (const c of titles) {
+    if (c.group !== 'weapon') continue
+    const token = stem(c.pathKey).split('_').pop() ?? ''
+    const name = flat(c.extractName)
+    if (!token || !name || (uses.get(name) ?? 0) < 2) continue
+    if (name.includes(token) || token.includes(name) || distance(token, name) <= 2) continue
+    pass.renames.set(c.id, SPELLING[token] ?? token[0]!.toUpperCase() + token.slice(1))
+  }
+}
+
+const PLAYER_NAMES = ['Roland', 'Lilith', 'Mordecai', 'Brick']
+
+/** A skill in one character's file whose shared string names another character takes its own character's name. */
+function skillCharacterRenames(pass: Pass): void {
+  for (const c of pass.byId.values()) {
+    const owner = /^gd_skills2_(roland|lilith|mordecai|brick)\./.exec(c.pathKey)?.[1]
+    if (!owner) continue
+    const own = owner[0]!.toUpperCase() + owner.slice(1)
+    const name = pass.name(c)
+    const other = PLAYER_NAMES.find((p) => p !== own && new RegExp(`\\b${p}\\b`).test(name))
+    if (other) pass.renames.set(c.id, name.replace(new RegExp(`\\b${other}\\b`), own))
+  }
+}
+
+/** A reskin marker in an enemy's file name: a Crimson Lance copy (cl…) or a friendly copy. */
+const RESKIN = /^cl(?=[a-z])|friendly|frindly/
+
+function enemyCore(pathKey: string): string {
+  return flat(stem(pathKey).replace(/^dlc\d_/, '').replace(/^pawn_balanced?_/, ''))
+}
+
+/** Two copies the files do not mark as copies. Folded by hand. */
+const SAME_ENEMY: [RegExp, RegExp][] = [
+  [/pawn_balance_scythid_poison$/, /pawn_balance_scythid_corrosive$/],
   [/bloodwingmanualreturn$/, /bloodwingactualreturn$/],
 ]
+
+/**
+ * A reskin sits on the enemy it copies: same display name, same family, both with a game object,
+ * the copy's file carries a reskin marker, and without the marker its file name is part of the
+ * other's (clinfantry on infantry, frindlyguard on hyperionguard, turret_gatling_friendly on
+ * turret_gatling). This catches every marked reskin, not a list of them.
+ */
+function reskinFold(pass: Pass): void {
+  const working = pass.working().filter((c) => c.group === 'enemy' && c.hasObject && pass.key(c))
+  for (const copy of working) {
+    const c = enemyCore(copy.pathKey)
+    if (!RESKIN.test(c)) continue
+    const bare = c.replace(RESKIN, '')
+    if (bare.length < 4) continue
+    const keeper = working
+      .filter((k) => k.id !== copy.id && pass.key(k) === pass.key(copy) && (k.family ?? '') === (copy.family ?? '') && !RESKIN.test(enemyCore(k.pathKey)) && enemyCore(k.pathKey).includes(bare))
+      .sort((a, b) => Number(!!a.origin) - Number(!!b.origin) || a.pathKey.length - b.pathKey.length)[0]
+    if (keeper) pass.remove(copy, 'cull', 'cull', `A reskin of ${pass.name(keeper)} (${keeper.pathOriginal}). The copy sits on that row.`, keeper)
+  }
+  for (const [copyPattern, keeperPattern] of SAME_ENEMY) {
+    const live = pass.working()
+    const copy = live.find((c) => copyPattern.test(c.pathKey))
+    const keeper = live.find((c) => keeperPattern.test(c.pathKey))
+    if (copy && keeper && pass.key(copy) === pass.key(keeper)) pass.remove(copy, 'cull', 'cull', `Same enemy as ${pass.name(keeper)} (${keeper.pathOriginal}). The copy sits on that row.`, keeper)
+  }
+}
 
 function playerSkill(pathKey: string): boolean {
   return /^gd_skills2_(roland|lilith|mordecai|brick)$/.test(pathKey.split('.')[0] ?? '') && !pathKey.includes(':')
@@ -453,20 +521,16 @@ function cullReason(pass: Pass, c: Candidate): string | null {
 }
 
 function cull(pass: Pass): void {
+  wrongTitleRenames(pass)
+  skillCharacterRenames(pass)
   for (const c of pass.byId.values()) {
-    for (const [pattern, name] of NAME_FROM_FILE) if (pattern.test(c.pathKey)) pass.renames.set(c.id, name)
+    for (const [pattern, name] of NAME_OVERRIDE) if (pattern.test(c.pathKey)) pass.renames.set(c.id, name)
   }
   for (const c of pass.working()) {
     const reason = cullReason(pass, c)
     if (reason) pass.remove(c, 'cull', 'cull', reason)
   }
-  const working = pass.working()
-  for (const [copyPattern, keeperPattern] of COPY_ONTO) {
-    const copy = working.find((c) => copyPattern.test(c.pathKey))
-    const keeper = working.find((c) => keeperPattern.test(c.pathKey))
-    if (!copy || !keeper || copy.id === keeper.id || pass.key(copy) !== pass.key(keeper)) continue
-    pass.remove(copy, 'cull', 'cull', `Same enemy as ${pass.name(keeper)} (${keeper.pathOriginal}). The copy sits on that row.`, keeper)
-  }
+  reskinFold(pass)
 }
 
 export function runRules(candidates: Candidate[], restored: Set<string> = new Set()): RuleResult {
