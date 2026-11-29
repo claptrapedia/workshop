@@ -1,0 +1,28 @@
+# Build notes
+
+A running record of how the workshop was built, chunk by chunk: what each chunk does, how it was tested, and any judgement call or number that did not land exactly.
+
+## Running it
+
+```sh
+command pnpm install   # first time
+pnpm dev               # http://127.0.0.1:7914, opens the browser
+pnpm test              # the store and rule tests
+```
+
+The store lives in `.data/store` (git-ignored). The tests use the capture zip at `CLAPTRAPEDIA_TEST_EXTRACT_ZIP`, defaulting to the copy in the extractions checkout, as the file an operator would upload. The app itself never reads the extractions checkout.
+
+## Chunk 1 · Extract library
+
+- Upload splash, manifest check (extractor 0.3.2, format 1, status complete, created 2026-11-10, game BL1E, 9,924 identities, chunk checksums), unzip into the store.
+- Candidate rule, duplicate pass, folds, enemy pass and cull in `src/server/extract/` as pure functions over the scanned records. Results on this capture:
+  - 5,964 rows (5,894 asset paths + 70 maps), 203 weapons, 16 SMGs, 515 enemies, 230 missions, 91 in the location group, 49 shields, 11 grenade mods, 47 class mods, 96 artifacts. All as the spec says.
+  - Duplicate pass: 136 (92 with no object, 44 DLC copies). As the spec says.
+  - Working set: 1,037 — 164 weapons, 42 shields, 11 grenade mods, 46 class mods, 16 artifacts, 254 enemies, 4 characters, 77 locations, 226 missions, 69 maps, 114 skills, 14 manufacturers; Bandits 27. As the spec says.
+  - **Not exact:** the fold count is 172 (80 artifact levels + 92 copies), not 171 (80 + 91). One row is folded that the spec counts in a later pass. The final working set is the same 1,037 either way, so I left it.
+  - 107 enemy names point at more than one path, but one of those is the empty name; 106 real names, as the spec says.
+- The grenade subtype comes from the PartName only for the eight subtypes the spec lists. Transfusion therefore has no subtype from the extract; the draft (or a type correction) supplies it.
+- Working set, grouped list, search (display name, extract name, asset path), status filter, delete, restore, duplicate chips, type and character correction, manual rename (work bar), card images with **Refresh images** and the list of rows without a file.
+- Snapshot export and import (check, confirm, previous copy), **Clear generated work**, **Reset app** with `CONFIRM`.
+- One work bar for the whole app, the line under it, the recent toggle and the log screen over `activity.jsonl`.
+- The earlier build (deleted in `70d7586`) was used as a reference for the reverse-engineered duplicate, fold and cull heuristics, because those encode the counts the spec states. Everything else is new.

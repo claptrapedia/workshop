@@ -6,7 +6,7 @@ The first release covers Borderlands 1. The workshop is based on one uploaded Bo
 
 ## Build in chunks
 
-Build the app in the chunks below, in order. Finish a chunk, write tests for the behaviour that chunk claims, run them with `pnpm test`, then stop and let the operator run the app. Do not start the next chunk in the same stretch of work. A chunk is one session of testing, not a single button and not the whole app. The tests cover the store and the rules. They do not cover the look of the screens. If the operator changes a rule, update this specification and the tests together.
+Build the app in the chunks below, in order. Finish a chunk, write tests for the behaviour that chunk claims, run them with `pnpm test`, and commit that chunk on its own before starting the next. The operator has asked for the chunks to be built in one stretch and tested together at the end, so do not stop between chunks; stop only when a chunk needs the operator (a CLI that is not logged in, a page check the browser cannot pass, or a contradiction in this specification). A chunk is one session of testing, not a single button and not the whole app. The tests cover the store and the rules. They do not cover the look of the screens. If the operator changes a rule, update this specification and the tests together.
 
 The base migration already holds the shared rows and their one-line summaries: games, releases, dlcs, playthroughs, rarities, elements, effects, manufacturers, classes, skill kinds, families, ranks, characters, skill trees, action skills, tree skills, card stats, item types and item subtypes. A column that row already fills is not written again. The table under these chunks names the chunk that writes each catalogue table. A finished table is not written again. The run in chunk 6 stays the prose path until the chunk that owns a column is signed off. After that, the same run writes those values for the records it walks.
 
@@ -355,7 +355,7 @@ TypeScript 7, React, Material UI, and a Node backend. The `typescript` dependenc
 - Build the app described in **Stack**. Keep filesystem access, the agent calls, and database operations on the backend.
 - Reuse the extractor’s SQLite draft store if adapting its code. Otherwise use SQLite for drafts, source evidence, change signals, corrections and export history. PostgreSQL is the catalogue database.
 - Read `CLAPTRAPEDIA_DATABASE_DIR`, `CLAPTRAPEDIA_SITE_DIR`, and the local Postgres connection from the workshop environment. The extract arrives as an uploaded zip. The agents are the local `claude` and `codex` CLIs. Keep direct staging and production database URLs out of this app. They belong to the database repo’s release jobs. The site uses its own pooled runtime URL.
-- Follow **Build in chunks**. At the end of a chunk, run `pnpm test`, then stop. `/Users/keogh/Sites/claptrapedia/workshop/agents/ui` is look and feel only. Start the test database from `claptrapedia-postgres:17.2` in the migration chunk, before the SQL is applied.
+- Follow **Build in chunks**. At the end of a chunk, run `pnpm test` and commit it. `/Users/keogh/Sites/claptrapedia/workshop/agents/ui` is look and feel only. Start the test database from `claptrapedia-postgres:17.2` in the migration chunk, before the SQL is applied.
 
 ## First release acceptance criteria
 
