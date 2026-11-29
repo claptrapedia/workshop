@@ -154,3 +154,13 @@ export async function wikiSearch(text: string, limit = 10): Promise<{ title: str
     return []
   }
 }
+
+/** The subpages of an article, such as Hellfire (Borderlands)/Mechanics. */
+export async function wikiSubpages(title: string): Promise<{ title: string; url: string }[]> {
+  try {
+    const data = await api<{ query: { allpages: { title: string }[] } }>({ action: 'query', list: 'allpages', apprefix: `${title}/`, aplimit: '20' })
+    return data.query.allpages.map((p) => ({ title: p.title, url: wikiUrl(p.title) }))
+  } catch {
+    return []
+  }
+}

@@ -1,0 +1,132 @@
+import { parse } from 'node-html-parser'
+import { metaGet, metaSet } from '../store/db.ts'
+import { capturesFor } from '../sources/captures.ts'
+import { normaliseUrl } from '../sources/captures.ts'
+import { WIKI_HOST, wikiSearch, wikiSubpages, wikiTitle } from '../sources/wiki.ts'
+import { activeUrls, sourceRows } from './sources.ts'
+import { one } from '../store/db.ts'
+import { slugify } from '../../shared/vocab.ts'
+import type { Row } from '../library.ts'
+
+/**
+ * Where Find pages gets its candidate addresses. Nothing here guesses a URL: every address
+ * comes from LootLemon's own sitemap, the wiki's own search and page index, or a link on a
+ * page already captured for this entity. The agent then decides which are about the entity.
+ */
+
+export type PageCandidate = { url: string; title: string; from: 'lootlemon sitemap' | 'wiki search' | 'wiki subpage' | 'link on a captured page'; note?: string }
+
+const SITEMAP = 'https://www.lootlemon.com/sitemap.xml'
+const DAY = 24 * 60 * 60 * 1000
+
+let sitemapMemo: { at: number; urls: string[] } | null = null
+
+/** Every LootLemon address, from its sitemap, read at most once a day. */
+export async function lootlemonUrls(): Promise<string[]> {
+  if (sitemapMemo && Date.now() - sitemapMemo.at < DAY) return sitemapMemo.urls
+  const stored = metaGet('lootlemon_sitemap')
+  if (stored) {
+    const parsed = JSON.parse(stored) as { at: number; urls: string[] }
+    if (Date.now() - parsed.at < DAY) return (sitemapMemo = parsed).urls
+  }
+  try {
+    const res = await fetch(SITEMAP, { headers: { 'user-agent': 'Mozilla/5.0 ClaptrapediaWorkshop' } })
+    const xml = await res.text()
+    const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!.trim())
+    if (urls.length) {
+      sitemapMemo = { at: Date.now(), urls }
+      metaSet('lootlemon_sitemap', JSON.stringify(sitemapMemo))
+    }
+    return urls
+  } catch {
+    return sitemapMemo?.urls ?? []
+  }
+}
+
+function words(text: string): string[] {
+  return slugify(text).split('-').filter((w) => w && w !== 'the' && w !== 'of')
+}
+
+/** LootLemon pages whose address names this entity, Borderlands 1 pages first. */
+export function matchLootlemon(row: Pick<Row, 'name' | 'characterId' | 'group'>, urls: string[]): PageCandidate[] {
+  const name = words(row.name)
+  if (!name.length) return []
+  const scored: { url: string; score: number }[] = []
+  for (const url of urls) {
+    const path = new URL(url).pathname.split('/').filter(Boolean)
+    const last = path[path.length - 1] ?? ''
+    const bl1 = last.endsWith('-bl1')
+    const parts = last.replace(/-bl1$/, '').split('-')
+    if (!name.every((w) => parts.includes(w))) continue
+    // Pages for another game are left out; LootLemon marks Borderlands 1 pages with -bl1.
+    if (!bl1 && path[0] !== 'class' && path[0] !== 'manufacturer') continue
+    let score = 50
+    if (parts.join('-') === name.join('-')) score += 40
+    if (row.characterId && parts.includes(row.characterId)) score += 20
+    score -= parts.length - name.length
+    scored.push({ url, score })
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map((s) => ({ url: normaliseUrl(s.url), title: new URL(s.url).pathname, from: 'lootlemon sitemap' as const }))
+}
+
+/** The wiki's own search for the name, and the subpages of an article whose title is the name. */
+export async function wikiCandidates(row: Pick<Row, 'name'>): Promise<PageCandidate[]> {
+  const hits = await wikiSearch(row.name, 10)
+  const out: PageCandidate[] = hits.map((h) => ({ url: h.url, title: h.title, from: 'wiki search' as const, note: h.snippet }))
+  const lower = row.name.toLowerCase()
+  for (const h of hits.filter((x) => x.title.toLowerCase() === lower || x.title.toLowerCase() === `${lower} (borderlands)`)) {
+    for (const sub of await wikiSubpages(h.title)) out.push({ url: sub.url, title: sub.title, from: 'wiki subpage' as const })
+  }
+  return out
+}
+
+const SKIP_NS = /^(file|image|category|special|template|user|user talk|help|forum|message wall|blog|board|mediawiki|module|portal):/i
+
+/** Links on this entity's captured pages to the wiki or LootLemon that name the entity, or are subpages of a stored article. */
+export function linkCandidates(id: string, row: Pick<Row, 'name'>): PageCandidate[] {
+  const stored = new Set(sourceRows(id).map((s) => s.url))
+  const caps = capturesFor(activeUrls(id))
+  const nameWords = words(row.name)
+  const articles = [...stored].map((u) => wikiTitle(u)).filter((t): t is string => !!t)
+  const out = new Map<string, PageCandidate>()
+  for (const [pageUrl] of caps) {
+    const html = one<{ html: string | null }>('SELECT html FROM captures WHERE url = ?', pageUrl)?.html
+    if (!html) continue
+    for (const a of parse(html).querySelectorAll('a[href]')) {
+      let href = a.getAttribute('href') ?? ''
+      if (href.startsWith('/wiki/')) href = `https://${WIKI_HOST}${href}`
+      if (href.startsWith('/') && pageUrl.includes('lootlemon.com')) href = `https://www.lootlemon.com${href}`
+      let url: string
+      try {
+        url = normaliseUrl(href)
+      } catch {
+        continue
+      }
+      const host = new URL(url).hostname
+      if (host !== WIKI_HOST && !host.endsWith('lootlemon.com')) continue
+      if (stored.has(url) || out.has(url)) continue
+      const title = wikiTitle(url) ?? new URL(url).pathname
+      if (SKIP_NS.test(title)) continue
+      const subpage = articles.some((t) => title.startsWith(`${t}/`) || title === `Talk:${t}`)
+      const named = nameWords.length > 0 && nameWords.every((w) => slugify(title).split('-').includes(w))
+      if (!subpage && !named) continue
+      out.set(url, { url, title, from: 'link on a captured page', note: a.text.trim().slice(0, 80) })
+    }
+  }
+  return [...out.values()].slice(0, 15)
+}
+
+/** Every candidate for one entity, deduplicated, rejected ones left out. */
+export async function pageCandidates(id: string, row: Row): Promise<PageCandidate[]> {
+  const rejected = new Set(sourceRows(id).filter((s) => s.state === 'rejected').map((s) => s.url))
+  const all = [...matchLootlemon(row, await lootlemonUrls()), ...(await wikiCandidates(row)), ...linkCandidates(id, row)]
+  const seen = new Set<string>()
+  return all.filter((c) => {
+    if (rejected.has(c.url) || seen.has(c.url)) return false
+    seen.add(c.url)
+    return true
+  })
+}

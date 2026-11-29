@@ -12,6 +12,7 @@ import { gatherEvidence } from './research/evidence.ts'
 import { inputsHash } from './research/write.ts'
 import { fetchWithReport } from './routes/sources.ts'
 import { findWithReport, writeWithReport } from './routes/research.ts'
+import { findLinkedPages } from './research/find.ts'
 import { invalidate, log, setRun } from './work.ts'
 import { ITEM_TYPE_IDS } from '../shared/vocab.ts'
 import { allCachedBase } from './research/base.ts'
@@ -60,6 +61,7 @@ const DRAFTABLE = new Set([...ITEM_TYPE_IDS, 'enemy', 'location', 'mission', 'ch
 export const runDeps = {
   fetch: (url: string, owner: { candidateId?: string | null; name: string }) => fetchWithReport(url, owner),
   signal: (capture: Capture) => checkSignal(capture),
+  links: (id: string) => findLinkedPages(id),
 }
 
 let driving: number | null = null
@@ -317,6 +319,20 @@ async function fullItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'fa
     const result = await captureIfNeeded(url, { candidateId: id, name: row.name }, refetch, r.id)
     if (result === 'captured') anyCaptured = true
     if (result === 'failed') failures++
+  }
+  // One hop: a link on a captured page that names the entity, or a subpage of its article.
+  if (anyCaptured) {
+    try {
+      step(r.id, `checking the links on the ${row.name} pages`)
+      for (const url of await runDeps.links(id)) {
+        if (stopRequests.has(r.id)) break
+        const result = await captureIfNeeded(url, { candidateId: id, name: row.name }, refetch, r.id)
+        if (result === 'failed') failures++
+      }
+    } catch (error) {
+      if (error instanceof AgentMissing) throw new HardStop(error.message)
+      log({ level: 'warning', action: 'find', candidate_id: id, message: `${row.name} · the links on its pages were not checked. ${(error as Error).message}`, detail: (error as Error).stack })
+    }
   }
   const caps = capturesFor(activeUrls(id))
   if (!caps.size) return 'failed'

@@ -132,3 +132,21 @@ LootLemon item pages put About, Variants and Parts (and Changelog; Skills on a c
 What needed fixing was the opposite problem. The pages also contain fields Webflow hides because they don't apply to that item (`.w-condition-invisible`, `.w-dyn-bind-empty`). Hellfire's Variants read "variants … fixed parts … Splash Anoints possible none" in the capture, where the page shows "Elements: Fire" and "Weapon Parts: variants". Those hidden fields are now dropped, and so is a pane whose tab the page hides (such as Parts on The Clipper, a fixed-parts unique). Stat rows read as `Elements: Fire`, and parts read as `- Body_2: +10% Damage`, then one modifier per line. The extension's whole-page capture drops the same hidden fields.
 
 Checked live on Hellfire, The Clipper, Transfusion and Catalyst; a fixture test in `sources.test.ts` pins it.
+
+## General rules, not item lists · 2026-11-29
+
+- **Extract rules** (`src/server/extract/rules.ts`). What used to be lists of specific files is now general:
+  - **Wrong-gun titles.** A weapon title whose string another weapon title also uses, and whose file names something else, is renamed from its file. This fires on exactly The Plague, Executioner and Driver, and ignores misspelt files such as `vengence`.
+  - **Skill names.** A skill in one character's file whose shared string names another character takes its own character's name (the two adrenaline skills).
+  - **Reskins.** Any enemy file marked as a reskin (`cl…` or `friendly`/`frindly`), with the same display name and family as an unmarked enemy whose file contains the rest of its name, sits on that enemy. An unmarked pair with one name stays apart: MINAC and The Destroyer's head, and the Scorpio Turret rows.
+- **Still listed by hand**, because the files cannot say it: the spelling "The Plague"; the Lance Driver, whose string reads Lance Infantry; two unmarked copies (Poison Scythid, Bloodwing Return); and the spec's Knoxx bandit aliases and loyalty brands. The working set is still 1,037 with every group count. `rules.test.ts` checks the general rules on made-up rows.
+
+## How Find pages finds pages · 2026-11-29
+
+Nothing is guessed. The agent chooses from real addresses, plus its own web search:
+
+1. **LootLemon's sitemap** (read at most once a day): pages whose address contains every word of the name, Borderlands 1 (`-bl1`) only, best match first. A common item with no page (Healing Shield) has no match, which steers it to the overview route.
+2. **The wiki's own search** for the name, and the **subpages** of an article whose title is the name (such as `/Mechanics`), through the API.
+3. **Links on pages already captured** for the entity, one hop: a link that names the entity, or a subpage or the Talk page of its stored article. During a full run, after an item's pages are captured, the agent judges these (no web search) and the ones it keeps are captured too.
+
+There is no fixed number. The agent keeps every page about the entity (its own page on each site, the Talk page with cards, subpages, the overview for a common item) and leaves out pages that only mention it, lists, other games and look-alikes. Every address is still checked to exist, and rejected ones stay rejected. Live: Hellfire now finds four pages (LootLemon, the article, its Mechanics subpage, its Talk page). Gasher's full run found one more page through a link and captured it.
