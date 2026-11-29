@@ -124,3 +124,23 @@ export function infobox(wikitext: string): Record<string, string> {
   }
   return out
 }
+
+/** The wikitext of a page, or null when there is no such page. */
+export async function wikiWikitext(title: string): Promise<string | null> {
+  try {
+    const data = await api<{ parse: { wikitext?: string } }>({ action: 'parse', page: title, prop: 'wikitext', redirects: '1' })
+    return data.parse.wikitext ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The article's Talk page, when it holds example item cards (the wiki keeps them there). */
+export async function cardTalkPage(articleUrl: string): Promise<string | null> {
+  const title = wikiTitle(articleUrl)
+  if (!title || /^talk:/i.test(title)) return null
+  const talk = `Talk:${title}`
+  const text = await wikiWikitext(talk)
+  if (!text) return null
+  return /table row|\|\s*level\s*=|\|\s*damage\s*=|\|\s*capacity\s*=/i.test(text) ? wikiUrl(talk) : null
+}

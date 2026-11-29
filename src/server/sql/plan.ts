@@ -186,7 +186,8 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
   if (on('aliases')) ops.push(...(await linkOps('aliases', label('aliases'), draft.aliases.filter((a) => a && a !== draft.name).map((name) => ({ ...base, name })), base)))
   if (on('keywords')) {
     const published = new Set((await planDeps.rows('keywords', {})).map((k) => String(k.keyword)))
-    const tags = draft.tags.map((t) => t.toLowerCase().trim()).filter((t) => t && !published.has(t))
+    const ownKeywords = new Set(draft.keywords.map((k) => k.keyword))
+    const tags = draft.tags.map((t) => t.toLowerCase().trim()).filter((t) => t && !published.has(t) && !ownKeywords.has(t))
     ops.push(...(await linkOps('item_tags', label('item_tags'), tags.map((keyword) => ({ ...base, keyword })), base)))
     for (const k of draft.keywords) {
       if (published.has(k.keyword)) continue
@@ -200,6 +201,10 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
         target.game_id = game
       } else target[`${k.target_kind}_id`] = k.target_id
       ops.push(...(await linkOps('keywords', `${k.keyword} · keywords`, [target], { keyword: k.keyword })))
+      const refTable: Record<string, string> = { effect: 'effects', element: 'elements', manufacturer: 'manufacturers', rarity: 'rarities', family: 'families', rank: 'ranks', class: 'classes' }
+      if (k.target_kind === 'subtype') refs.push({ table: 'item_subtypes', where: { id: target.subtype_id as string, item_type_id: target.item_type_id as string }, label: `keyword ${k.keyword} → subtype ${target.item_type_id}/${target.subtype_id}` })
+      else if (k.target_kind === 'character') refs.push({ table: 'characters', where: { id: k.target_id, game_id: game }, label: `keyword ${k.keyword} → character ${k.target_id}` })
+      else if (refTable[k.target_kind]) refs.push({ table: refTable[k.target_kind]!, where: { id: k.target_id }, label: `keyword ${k.keyword} → ${k.target_kind} ${k.target_id}` })
     }
   }
   if (on('parts') && draft.parts.length) {
@@ -219,11 +224,17 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
   if (on('drops')) {
     const wanted: Record<string, Value>[] = []
     const none = { enemy_id: null, location_id: null, mission_id: null, pool_id: null }
-    for (const e of draft.drops.enemies) if (e.id) wanted.push({ ...base, ...none, enemy_id: e.id })
-    for (const l of draft.drops.locations) if (l.id) wanted.push({ ...base, ...none, location_id: l.id })
-    for (const m of draft.drops.missions) if (m.id) wanted.push({ ...base, ...none, mission_id: m.id })
+    const { resolveRef } = await import('./resolve.ts')
+    const unresolved: { name: string }[] = []
+    const kinds: [('enemy' | 'location' | 'mission'), { id: string | null; name: string }[], string][] = [['enemy', draft.drops.enemies, 'enemy_id'], ['location', draft.drops.locations, 'location_id'], ['mission', draft.drops.missions, 'mission_id']]
+    for (const [kind, list, column] of kinds) {
+      for (const ref of list) {
+        const refId = ref.id ?? (await resolveRef(kind, ref.name)).id
+        if (refId) wanted.push({ ...base, ...none, [column]: refId })
+        else unresolved.push(ref)
+      }
+    }
     for (const p of draft.drops.pools) wanted.push({ ...base, ...none, pool_id: p })
-    const unresolved = [...draft.drops.enemies, ...draft.drops.locations, ...draft.drops.missions].filter((r) => !r.id)
     if (unresolved.length) notes.push(`Not written as drops until they are catalogue rows: ${unresolved.map((r) => r.name).join(', ')}.`)
     ops.push(...(await linkOps('drops', label('drops'), wanted, base)))
     for (const w of wanted) {
@@ -232,8 +243,8 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
       if (w.mission_id) refs.push({ table: 'missions', where: { id: w.mission_id, game_id: game }, label: `mission ${w.mission_id}` })
       if (w.pool_id) refs.push({ table: 'pools', where: { id: w.pool_id, game_id: game }, label: `pool ${w.pool_id}` })
     }
-    for (const removed of (draft as ItemDraft & { drops_removed?: Record<string, Value>[] }).drops_removed ?? []) {
-      const key = { ...base, ...none, ...removed }
+    for (const removed of draft.drops_removed ?? []) {
+      const key: Record<string, Value> = { ...base, ...none, ...removed }
       const have = await rows('drops', base)
       const hit = have.find((h) => ['enemy_id', 'location_id', 'mission_id', 'pool_id'].every((k) => (h[k] ?? null) === (key[k as keyof typeof key] ?? null)))
       if (hit) ops.push({ table: 'drops', label: label('drops'), kind: 'delete', values: pick(hit, TABLES.drops!.columns)!, key: TABLES.drops!.key, changed: [], previous: pick(hit, TABLES.drops!.columns) })

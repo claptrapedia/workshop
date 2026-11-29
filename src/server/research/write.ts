@@ -87,7 +87,7 @@ RULES
 - rarities: each tier the item can spawn as. A unique is one row.
 - elements: each element it can roll, with the x1 to x4 tech rating spread when the evidence has it (a fixed x4 is 4 and 4). Never a "none" element. Null multipliers on a shield.
 - projectile_min and projectile_max: the xN beside damage on a weapon card, both null when the card shows no xN and on any item that is not a weapon.
-- roll: the one card a page shows, at its level. A weapon fills level, damage, accuracy, fire_rate, magazine; a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles only when the card picked one value inside a projectile spread; multiplier only when the card picked one rating inside a tech-rating spread. Null roll for a class mod or an artifact, or when no page shows a card.
+- roll: the one card a page shows, at its level. When a page lists several example cards (the wiki talk page often does), choose one complete card, preferring the highest level, and copy its numbers exactly; record the card's model or level in "conflicts" so the operator can see which one. A weapon fills level, damage, accuracy, fire_rate, magazine; a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles only when the card picked one value inside a projectile spread; multiplier only when the card picked one rating inside a tech-rating spread. Null roll for a class mod or an artifact, or when no page shows a card.
 - stat_ranges: the part spread for accuracy, fire-rate and magazine on a weapon, recharge-delay on a shield. Never damage, capacity or recharge-rate.
 - skills: a class mod's bonus points to tree skills of its character (skill ids from the list). A card line that is not a skill point goes in abilities, in card order.
 - flavours: the quote printed on the card, kind red (the red text, at most one) or white. The quote exactly as printed. self is true when the effect applies to the wielder.
@@ -153,6 +153,23 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
       else r[k] = num(rawRoll[k])
     }
     if (r.level !== null && Object.entries(r).some(([k, val]) => k !== 'level' && val !== null)) roll = r
+    // A Borderlands 1 shield card has no recharge delay.
+    if (roll && typeId === 'shield' && GAME_ID === 'borderlands' && roll.recharge_delay !== null) {
+      conflicts.push(`The card's recharge delay ${roll.recharge_delay} was left null: a Borderlands 1 shield card has no delay.`)
+      roll.recharge_delay = null
+    }
+    if (roll && typeId === 'weapon' && (roll.damage === null || roll.accuracy === null || roll.fire_rate === null || roll.magazine === null)) {
+      conflicts.push('The card is missing damage, accuracy, fire rate or magazine, so no roll was kept.')
+      roll = null
+    }
+    if (roll && typeId === 'shield' && (roll.capacity === null || roll.recharge_rate === null)) {
+      conflicts.push('The shield card is missing capacity or recharge rate, so no roll was kept.')
+      roll = null
+    }
+    if (roll && typeId === 'grenade-mod' && roll.damage === null) {
+      conflicts.push('The grenade card has no damage, so no roll was kept.')
+      roll = null
+    }
   }
   const drops = (raw.drops ?? {}) as Record<string, unknown>
   const refs = (list: unknown) => arr<{ name?: string }>(list).map((x) => (typeof x === 'string' ? x : str(x?.name))).filter((n): n is string => !!n).map((name) => ({ id: null, candidate_id: null, name }))
@@ -173,7 +190,9 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
     roll,
     stat_ranges: arr<Record<string, unknown>>(raw.stat_ranges)
       .map((s) => ({ card_stat_id: str(s.card_stat_id) ?? '', value_min: num(s.value_min) ?? 0, value_max: num(s.value_max) ?? 0 }))
-      .filter((s) => stats.has(s.card_stat_id) && s.value_min > 0 && s.value_max >= s.value_min),
+      .filter((s) => stats.has(s.card_stat_id) && s.value_max >= s.value_min && (s.value_min > 0 || (s.card_stat_id === 'recharge-delay' && s.value_min >= 0)))
+      .filter((s) => (typeId === 'weapon' ? ['accuracy', 'fire-rate', 'magazine'] : typeId === 'shield' && GAME_ID !== 'borderlands' ? ['recharge-delay'] : []).includes(s.card_stat_id))
+      .map((s) => (s.card_stat_id === 'magazine' ? { ...s, value_min: Math.round(s.value_min), value_max: Math.round(s.value_max) } : s)),
     skills: typeId === 'class-mod' ? arr<Record<string, unknown>>(raw.skills).map((s) => ({ skill_id: known('skill', s.skill_id, new Set(v.skills.filter((k) => k.character_id === character).map((k) => k.id))) ?? '', points: int(s.points) ?? 0 })).filter((s) => s.skill_id && s.points > 0) : [],
     abilities: arr<string>(raw.abilities).filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim()),
     flavours: arr<Record<string, unknown>>(raw.flavours)
@@ -188,12 +207,15 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
       .map((s) => ({ slot_id: str(s.slot_id) ?? '', min_count: int(s.min_count) ?? 0, max_count: int(s.max_count) ?? 1 }))
       .filter((s) => slotIds.has(s.slot_id)),
     parts: arr<Record<string, unknown>>(raw.parts)
+      .map((p) => ({ ...p, sub: str(p.subtype_id) && subIds.has(str(p.subtype_id)!) ? str(p.subtype_id) : null }) as Record<string, unknown> & { sub: string | null })
       .map((p) => ({
         slot_id: str(p.slot_id) ?? '',
-        part_id: slugify(str(p.part_id) ?? str(p.name) ?? ''),
+        // One id per part shape: the subtype it fits and its name, so Body_2 on two SMGs is one row
+        // and Body_2 on a repeater is another.
+        part_id: slugify([p.sub, str(p.name) ?? str(p.part_id) ?? ''].filter(Boolean).join(' ')),
         name: str(p.name) ?? '',
         summary: null,
-        subtype_id: str(p.subtype_id) && subIds.has(str(p.subtype_id)!) ? str(p.subtype_id) : null,
+        subtype_id: p.sub,
         manufacturer_id: str(p.manufacturer_id) && manIds.has(str(p.manufacturer_id)!) ? str(p.manufacturer_id) : null,
         required: p.required === true,
         modifiers: arr<string>(p.modifiers).filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()),
@@ -357,6 +379,7 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
     parts: f.parts.map((x) => ({ ...x, summary: partSummary.get(x.part_id) ?? null })),
     drops: f.drops,
     references: evidence.own.map((c) => c.url),
+    changed: Object.fromEntries(Object.entries(p.changed ?? {}).filter(([, why]) => !!why)) as Record<string, string>,
     conflicts: [...f.conflicts, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
   }
   const saved = saveProposal(id, draft, { agent: facts.agent, model: facts.model, proseModel: `${prose.agent === facts.agent ? '' : `${prose.agent} `}${prose.model} (low effort)`, published, inputsHash: inputsHash(evidence) })

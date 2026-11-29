@@ -1,7 +1,7 @@
 import { findRow, type Row } from '../library.ts'
 import { runAgentJson } from '../agents/run.ts'
 import { normaliseUrl, siteOf } from '../sources/captures.ts'
-import { wikiRevision, wikiTitle } from '../sources/wiki.ts'
+import { cardTalkPage, wikiRevision, wikiTitle } from '../sources/wiki.ts'
 import { addSource, scopesOf, sourceRows } from './sources.ts'
 import { describeRow } from './evidence.ts'
 import { getDraft } from './drafts.ts'
@@ -36,6 +36,10 @@ function kindHint(row: Row): string {
       return 'location'
     case 'mission':
       return 'mission'
+    case 'base':
+      return `shared catalogue row (${row.className.replace(/_/g, ' ').replace(/s$/, '')})`
+    case 'skill':
+      return 'player skill'
     default:
       return row.group
   }
@@ -54,7 +58,8 @@ Rules:
 - A common item with no page of its own may use an overview page of that kind, and one specific example page that works the same way.
 - The page must be about Borderlands 1, not Borderlands 2, 3, the Pre-Sequel or Tiny Tina. Fandom pages for Borderlands 1 often end in _(Borderlands). LootLemon Borderlands 1 pages usually end in -bl1.
 - Do not return a search page, a category page, a list of many unrelated things, or a homepage.
-- Do not return an element, manufacturer or general mechanics page here. Those are shared pages and are handled separately.
+${row.group === 'base' || row.group === 'manufacturer' || row.group === 'character' || row.group === 'skill' ? '- This entry is itself a shared thing (a class, an element, a manufacturer, a skill and so on), so its own page is the page about that thing.' : '- Do not return an element, manufacturer or general mechanics page here. Those are shared pages and are handled separately.'}
+- For an item, the wiki often keeps example item cards (level, damage, accuracy, fire rate, magazine, capacity) on the article's Talk page. When the article says examples are on the talk page, or the talk page holds item cards, include that Talk page as well.
 - Usually there is one wiki page and one LootLemon page. LootLemon does not cover enemies, places or missions, so for those the wiki is usually the only source.
 ${rejected.length ? `- The operator rejected these for this entity. Do not return them:\n${rejected.map((u) => `  - ${u}`).join('\n')}\n` : ''}${existing.length ? `- Already stored (you may return them again):\n${existing.map((u) => `  - ${u}`).join('\n')}\n` : ''}
 Reply with JSON only, no prose around it:
@@ -80,6 +85,11 @@ export async function pageExists(url: string): Promise<{ ok: boolean; why: strin
 }
 
 let check: (url: string) => Promise<{ ok: boolean; why: string }> = pageExists
+let talkCheck: (url: string) => Promise<string | null> = cardTalkPage
+/** Tests replace the Talk page lookup so they do not touch the network. */
+export function setTalkCheck(fn: typeof cardTalkPage): void {
+  talkCheck = fn
+}
 /** Tests replace the existence check so they do not touch the network. */
 export function setPageCheck(fn: typeof pageExists): void {
   check = fn
@@ -117,6 +127,16 @@ export async function findPages(id: string): Promise<FindResult> {
     if (added === 'added' || added === 'exists') out.stored.push(url)
     else if (added === 'rejected') out.rejected.push(url)
     else if (added === 'shared') out.shared.push(url)
+  }
+  // The wiki keeps an item's example cards on the article's Talk page. When it has them, that page belongs to the item too.
+  if (['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'].includes(row.group)) {
+    for (const url of [...out.stored]) {
+      if (siteOf(url) !== 'wiki') continue
+      const talk = await talkCheck(url)
+      if (!talk || rejected.includes(talk)) continue
+      const added = addSource(id, talk, 'agent', scopes, 'Example item cards on the wiki talk page.')
+      if (added === 'added' || added === 'exists') out.stored.push(talk)
+    }
   }
   if (out.dropped.length) {
     log({ level: 'note', action: 'find', candidate_id: id, message: `${row.name} · ${out.dropped.length} address${out.dropped.length > 1 ? 'es' : ''} from the agent did not exist and were not stored.`, detail: out.dropped.map((d) => `${d.url}: ${d.why}`).join('\n') })

@@ -29,6 +29,7 @@ before(() => {
   installExtract(stageZip(EXTRACT_ZIP))
   hellfire = lib.listRows({ q: 'hellfire', group: 'weapon/smg' })[0]!.id
   find.setPageCheck(async (url) => ({ ok: !url.includes('nope'), why: url.includes('nope') ? 'HTTP 404' : 'HTTP 200' }))
+  find.setTalkCheck(async () => null)
   write.deps.vocab = async () => TEST_VOCAB
   write.deps.published = async () => null
 })
