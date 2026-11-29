@@ -283,4 +283,10 @@ export async function runLootlemonProof(): Promise<Proof> {
   })
 }
 
+export function captureSummary(url: string) {
+  const c = getCapture(url)
+  if (!c) return null
+  return { method: c.method, capturedAt: c.capturedAt, chars: c.text.length, signal: c.signal, needsRecapture: c.needsRecapture, recaptureReason: c.recaptureReason, checkedAt: c.checkedAt, title: c.title }
+}
+
 export { wikiRevision }

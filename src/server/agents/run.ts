@@ -292,3 +292,37 @@ export function parseJsonReply<T>(text: string): T {
     throw new Error(`The agent reply was not JSON: ${text.slice(0, 400)}`)
   }
 }
+
+/**
+ * A call whose reply must be JSON of a known shape. A reply that does not parse or does not
+ * validate counts as a failed call, so the other CLI tries once.
+ */
+export async function runAgentJson<T>(call: AgentCall, validate: (value: unknown) => T): Promise<AgentResult & { value: T }> {
+  const primary = call.agent ?? getAgent()
+  const attempts: AttemptReport[] = []
+  for (const agent of call.fallback === false ? [primary] : [primary, otherAgent(primary)]) {
+    try {
+      const result = await runAgent({ ...call, agent, fallback: false })
+      attempts.push(...result.attempts)
+      try {
+        const value = validate(parseJsonReply(result.text))
+        return { ...result, attempts, value }
+      } catch (error) {
+        const last = result.attempts[result.attempts.length - 1]
+        if (last) last.error = `The reply was not usable JSON: ${(error as Error).message}`
+        if (agent === primary && call.fallback !== false) {
+          log({ level: 'warning', action: 'agent', candidate_id: call.candidateId ?? null, message: `${AGENTS[agent].label} replied while ${call.step}, but not with usable JSON. Trying ${AGENTS[otherAgent(agent)].label} once.`, detail: result.text })
+        }
+      }
+    } catch (error) {
+      if (error instanceof AgentMissing && agent === primary) throw error
+      if (error instanceof AgentFailed) attempts.push(...error.attempts)
+      else if (!(error instanceof AgentMissing)) throw error
+      if (agent === primary && call.fallback !== false) {
+        const last = attempts[attempts.length - 1]
+        log({ level: 'warning', action: 'agent', candidate_id: call.candidateId ?? null, message: `${AGENTS[agent].label} ${last?.hung ? 'hung' : 'failed'} while ${call.step}. Trying ${AGENTS[otherAgent(agent)].label} once.`, detail: attemptsText(attempts) })
+      }
+    }
+  }
+  throw new AgentFailed(call.fallback === false ? `${AGENTS[primary].label} failed while ${call.step}.` : `Both agents failed while ${call.step}.`, attempts)
+}

@@ -184,7 +184,15 @@ export function getDb(): DatabaseSync {
   db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;')
   db.exec(SCHEMA)
+  ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
+  ensureColumns(db, 'sources', { checked_at: 'TEXT' })
   return db
+}
+
+/** A later build adds a column to a table an older store already has. */
+function ensureColumns(d: DatabaseSync, table: string, columns: Record<string, string>): void {
+  const have = new Set((d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name))
+  for (const [name, type] of Object.entries(columns)) if (!have.has(name)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
 }
 
 export function closeDb(): void {

@@ -57,6 +57,7 @@ export const KEYS = {
   runs: ['runs'],
   database: ['database'],
   agents: ['agents'],
+  shared: ['shared'],
 } as const satisfies Record<string, readonly unknown[]>
 
 export function keyFor(name: string): readonly unknown[] {

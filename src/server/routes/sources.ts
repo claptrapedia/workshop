@@ -1,6 +1,6 @@
 import { HttpError, type Router } from '../http.ts'
 import { now, run } from '../store/db.ts'
-import { CaptureCheck, SITE_LABEL, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf } from '../sources/captures.ts'
+import { CaptureCheck, SITE_LABEL, captureSummary as summary, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf } from '../sources/captures.ts'
 import { invalidate, log, task } from '../work.ts'
 
 export function setAttention(candidateId: string, step: string, message: string, detail: string | null): void {
@@ -117,8 +117,4 @@ export function sourceRoutes(router: Router): void {
   })
 }
 
-export function summary(url: string) {
-  const c = getCapture(url)
-  if (!c) return null
-  return { method: c.method, capturedAt: c.capturedAt, chars: c.text.length, signal: c.signal, needsRecapture: c.needsRecapture, recaptureReason: c.recaptureReason, checkedAt: c.checkedAt, title: c.title }
-}
+export { summary }
