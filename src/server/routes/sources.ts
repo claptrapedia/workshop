@@ -90,7 +90,9 @@ export function sourceRoutes(router: Router): void {
     const body = (await ctx.body()) as { url?: string; candidateId?: string | null; name?: string }
     const url = normaliseUrl(String(body.url ?? ''))
     const name = body.name || url
-    return task(`Fetching the ${name} ${SITE_LABEL[siteOf(url)]} page`, async () => fetchWithReport(url, { candidateId: body.candidateId ?? null, name }))
+    const out = await task(`Fetching the ${name} ${SITE_LABEL[siteOf(url)]} page`, async () => fetchWithReport(url, { candidateId: body.candidateId ?? null, name }))
+    if (out.factsChanged) void followFactsChange(url)
+    return out
   })
 
   router.post('/api/captures/ticket', async (ctx) => {
@@ -109,6 +111,7 @@ export function sourceRoutes(router: Router): void {
       const saved = saveExtensionCapture({ jobId: String(body.jobId), token: String(body.token), url: String(body.url), html: String(body.html ?? '') })
       log({ level: 'success', action: 'extension', message: `Capture from the extension stored for ${saved.ticket.url} (${saved.capture.text.length.toLocaleString('en-GB')} characters)${saved.factsChanged ? '. Facts changed' : ''}.` })
       invalidate('sources', 'candidate', 'proofs')
+      if (saved.factsChanged) void followFactsChange(saved.ticket.url)
       return { ok: true, url: saved.ticket.url, owner: saved.ticket.owner, factsChanged: saved.factsChanged }
     } catch (error) {
       log({ level: 'error', action: 'extension', message: `The extension capture was refused. ${(error as Error).message}` })
@@ -118,3 +121,15 @@ export function sourceRoutes(router: Router): void {
 }
 
 export { summary }
+
+/** A new capture whose facts differ: the exported items that read it get a tested update file. */
+async function followFactsChange(url: string): Promise<void> {
+  const { afterFactsChanged } = await import('../runs.ts')
+  await task('Writing the update for a page whose facts changed', async () => {
+    try {
+      await afterFactsChanged(url)
+    } catch (error) {
+      log({ level: 'error', action: 'update', message: `The update for ${url} failed. ${(error as Error).message}`, detail: (error as Error).stack })
+    }
+  })
+}

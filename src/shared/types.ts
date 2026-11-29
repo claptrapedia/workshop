@@ -13,7 +13,10 @@ export type ActivityLine = {
 
 export type RunInfo = {
   id: number
+  /** What is happening now, such as Fetching the Hellfire wiki page. */
   label: string
+  /** The run itself, such as Full run · every smg. */
+  title: string
   job: 'find' | 'full' | 'check'
   done: number
   skipped: number

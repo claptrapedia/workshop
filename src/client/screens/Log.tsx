@@ -34,6 +34,30 @@ function Entry({ entry }: { entry: ActivityLine }) {
   )
 }
 
+type RunRow = { id: number; label: string; job: string; done: number; skipped: number; failed: number; left: number; total: number; state: string; error: string | null }
+
+function RunsPanel() {
+  const { data } = useQuery({ queryKey: KEYS.runs, queryFn: () => get<{ history: RunRow[] }>('/api/runs') })
+  const { report } = useWork()
+  const runs = data?.history ?? []
+  if (!runs.length) return null
+  const tone = (s: string) => (s === 'done' ? 'signal' : s === 'running' ? 'ion' : s === 'stopped' ? 'danger' : s === 'paused' ? 'warn' : 'muted') as 'signal'
+  return (
+    <Panel title="Runs" kicker="most recent first" accent={C.primary} dense>
+      {runs.map((r) => (
+        <Box key={r.id} sx={{ px: 2, py: 1.25, borderBottom: '1px solid rgba(35,41,52,0.4)' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Chip tone={tone(r.state)}>{r.state}</Chip>
+            <Box sx={{ flex: 1, fontSize: 15 }}>{r.label}</Box>
+            <Box className="tnum" sx={{ fontFamily: MONO, fontSize: 13, color: C.mutedFg }}>{r.done} done · {r.skipped} skipped · {r.failed} attention · {r.left} left of {r.total}</Box>
+          </Box>
+          {r.error && <OutputBlock label="the error that stopped it" text={r.error} maxHeight={200} onCopy={() => report('success', 'Run error copied.')} sx={{ mt: 1 }} />}
+        </Box>
+      ))}
+    </Panel>
+  )
+}
+
 /** A plain reading screen of activity.jsonl in the workshop store. */
 export default function Log() {
   const { data: lines = [] } = useQuery({ queryKey: KEYS.log, queryFn: () => get<ActivityLine[]>('/api/activity') })
@@ -64,6 +88,7 @@ export default function Log() {
           </Box>
         ))}
       </Box>
+      <RunsPanel />
       <Panel title="Events" kicker="newest first" accent={C.signal} dense>
         {shown.slice(0, 1000).map((entry, i) => <Entry key={`${entry.time}-${i}`} entry={entry} />)}
         {shown.length === 0 && <Box sx={{ p: 3, color: C.mutedFg }}>No events.</Box>}

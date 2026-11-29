@@ -123,16 +123,10 @@ function dbmateBin(): string {
   return 'dbmate'
 }
 
-/** Applies the candidate file with dbmate on 5433, on top of a copy of the checkout's migrations. */
-export async function testMigration(onStep?: (label: string) => void): Promise<TestRecord> {
+/** Applies one candidate file with dbmate on 5433, on top of a copy of the checkout's migrations, then rolls it back. */
+export async function dbmateTest(fileName: string, sql: string, ops: RowOp[], onStep?: (label: string) => void): Promise<{ ok: boolean; output: string }> {
   const { dir, migrations } = requireCheckout()
-  const batch = await buildBatch()
-  if (!batch.entries.length) throw new Error('Nothing is selected in the queue.')
-  if (batch.alreadyApplied) throw new Error('Already applied: the selected revisions change nothing that is not already in the catalogue.')
-  if (batch.problems.length) throw new Error(`The batch has problems:\n${batch.problems.join('\n')}`)
   const hist = history()
-  const fileName = `${timestamp()}_DATA_${batch.slug}.sql`
-  const sql = renderBatchFile(batch, fileName)
   const tmp = path.join(paths().tmp, `migrations-${Date.now()}`)
   fs.mkdirSync(tmp, { recursive: true })
   for (const f of hist.files) fs.copyFileSync(path.join(migrations, f), path.join(tmp, f))
@@ -150,7 +144,7 @@ export async function testMigration(onStep?: (label: string) => void): Promise<T
       onStep?.('Testing the migration: counting the rows it wrote')
       log.push('', 'Rows in the test database for the entries in this file:')
       const counts = new Map<string, Set<string>>()
-      for (const op of batch.ops) {
+      for (const op of ops) {
         const keyCol = op.key[0]!
         const set = counts.get(`${op.table}.${keyCol}`) ?? new Set()
         set.add(String(op.values[keyCol]))
@@ -160,9 +154,11 @@ export async function testMigration(onStep?: (label: string) => void): Promise<T
         const [table, col] = tk.split('.')
         return `SELECT '${table}', COUNT(*) FROM catalogue.${table} WHERE ${col === 'position' ? '"position"' : col} IN (${[...ids].map((i) => `'${i.replace(/'/g, "''")}'`).join(', ')});`
       })
-      const res = await testPsql(q.join('\n'))
-      log.push(res.stdout.trim() || res.stderr.trim())
-      log.push('', `Changes: ${batch.ops.filter((o) => o.kind === 'insert').length} inserted rows, ${batch.ops.filter((o) => o.kind === 'update').length} updated rows, ${batch.ops.filter((o) => o.kind === 'delete').length} removed rows.`)
+      if (q.length) {
+        const res = await testPsql(q.join('\n'))
+        log.push(res.stdout.trim() || res.stderr.trim())
+      }
+      log.push('', `Changes: ${ops.filter((o) => o.kind === 'insert').length} inserted rows, ${ops.filter((o) => o.kind === 'update').length} updated rows, ${ops.filter((o) => o.kind === 'delete').length} removed rows.`)
       const rollback = await sh(dbmateBin(), ['--url', url, '--migrations-dir', tmp, '--no-dump-schema', 'rollback'], { timeoutMs: 120_000 })
       log.push('', '$ dbmate rollback (checks the down section)', rollback.stdout.trim(), rollback.stderr.trim())
       if (rollback.code !== 0) {
@@ -177,8 +173,26 @@ export async function testMigration(onStep?: (label: string) => void): Promise<T
     await stopTestDb()
     fs.rmSync(tmp, { recursive: true, force: true })
   }
-  run('INSERT INTO migration_tests (sql_hash, history_hash, selection, ok, output, file_name, sql, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', sha(sql), hist.hash, batch.selectionHash, ok ? 1 : 0, log.join('\n'), fileName, sql, now())
+  return { ok, output: log.join('\n') }
+}
+
+/** Tests the queue's selection: builds the file, applies it on 5433 and records the result. */
+export async function testMigration(onStep?: (label: string) => void): Promise<TestRecord> {
+  requireCheckout()
+  const batch = await buildBatch()
+  if (!batch.entries.length) throw new Error('Nothing is selected in the queue.')
+  if (batch.alreadyApplied) throw new Error('Already applied: the selected revisions change nothing that is not already in the catalogue.')
+  if (batch.problems.length) throw new Error(`The batch has problems:\n${batch.problems.join('\n')}`)
+  const hist = history()
+  const fileName = `${timestamp()}_DATA_${batch.slug}.sql`
+  const sql = renderBatchFile(batch, fileName)
+  const result = await dbmateTest(fileName, sql, batch.ops, onStep)
+  run('INSERT INTO migration_tests (sql_hash, history_hash, selection, ok, output, file_name, sql, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', sha(sql), hist.hash, batch.selectionHash, result.ok ? 1 : 0, result.output, fileName, sql, now())
   return latestTest()!
+}
+
+export function newTimestamp(): string {
+  return timestamp()
 }
 
 export type ExportState = { ready: boolean; reason: string | null; test: TestRecord | null; destination: string; existing: string | null }

@@ -95,8 +95,7 @@ export default function WorkBar({ ready }: { ready: boolean }) {
             {run && (
               <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, color: C.mutedFg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="tnum">
                 {run.done} done · {run.skipped} skipped · {run.left} left
-                {run.failed ? ` · ${run.failed} need attention` : ''}
-                {run.current ? ` · ${run.current.name}${run.step ? ` · ${run.step}` : ''}` : ''}
+                {run.failed ? ` · ${run.failed} need attention` : ''} · {run.title}
               </Box>
             )}
           </Box>

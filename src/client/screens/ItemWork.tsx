@@ -50,7 +50,7 @@ function Actions({ item }: { item: CandidateDetail }) {
       )}
       {approved && <Button variant="outlined" startIcon={<ListPlus />} onClick={() => void act(() => post('/api/queue/add', { candidateId: item.id }))}>Add to queue</Button>}
       <Button variant="outlined" startIcon={<Play />} sx={{ bgcolor: C.secondary }} onClick={() => void act(() => post('/api/runs/start', { job: 'full', scope: { kind: 'item', id: item.id } }))}>Run {item.name}</Button>
-      <Button variant="text" startIcon={<Telescope />} onClick={() => void act(() => post('/api/runs/start', { job: 'find', scope: { kind: 'from', group: null, from: item.id } }))}>Start from here</Button>
+      <Button variant="text" startIcon={<Telescope />} onClick={() => void act(() => post('/api/runs/start', { job: 'full', scope: { kind: 'from', group: null, from: item.id } }))}>Start from here</Button>
     </>
   )
 }
