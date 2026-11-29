@@ -7,7 +7,9 @@ import { parse, type HTMLElement, type Node } from 'node-html-parser'
  * Hidden tab panels are kept, because a capture keeps every loaded section.
  */
 
-const DROP = 'script,style,noscript,iframe,object,embed,svg,canvas,form,input,textarea,select,button,nav,header,footer,.advertisement,.ad-slot,.ad-container,.mw-editsection,.navbox,.toc,#toc,.reference,sup.reference,.printfooter,.catlinks,.wds-global-navigation,.page-footer,.fandom-community-header__top-container'
+// .w-condition-invisible and .w-dyn-bind-empty are fields LootLemon's Webflow pages hide because they do not apply to this
+// item. An inactive tab (.w-tab-pane without w--tab-active) is real content and stays.
+const DROP = '.w-condition-invisible,.w-dyn-bind-empty,script,style,noscript,iframe,object,embed,svg,canvas,form,input,textarea,select,button,nav,header,footer,.advertisement,.ad-slot,.ad-container,.mw-editsection,.navbox,.toc,#toc,.reference,sup.reference,.printfooter,.catlinks,.wds-global-navigation,.page-footer,.fandom-community-header__top-container'
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'main', 'aside', 'figure', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'blockquote', 'pre', 'br', 'hr', 'caption'])
 
 function walk(node: Node, out: string[]): void {
@@ -30,7 +32,8 @@ function walk(node: Node, out: string[]): void {
   }
   if (tag === 'img') {
     const alt = el.getAttribute('alt')
-    if (alt && alt.length < 80 && el.parentNode && (el.parentNode as HTMLElement).rawTagName?.toLowerCase() !== 'a') out.push(` ${alt} `)
+    // An icon carries its value in alt, such as the element on a LootLemon card.
+    if (alt && alt.length < 80) out.push(` ${alt} `)
     return
   }
   const block = BLOCK.has(tag)
@@ -38,7 +41,9 @@ function walk(node: Node, out: string[]): void {
   if (tag === 'li') out.push('- ')
   if (/^h[1-6]$/.test(tag)) out.push('\u0001')
   for (const child of el.childNodes) walk(child, out)
-  if (tag === 'dt' || (el.classList?.contains('pi-data-label'))) out.push(': ')
+  if (tag === 'dt' || el.classList?.contains('pi-data-label') || el.classList?.contains('stat_attribute')) out.push(': ')
+  // A LootLemon part: <li><strong>Body_2</strong>+10% Damage<br>…</li> reads as "Body_2: +10% Damage".
+  if ((tag === 'strong' || tag === 'b') && (el.parentNode as HTMLElement | null)?.rawTagName?.toLowerCase() === 'li' && el.parentNode?.childNodes.find((c) => c.nodeType === 1 || (c.nodeType === 3 && c.text.trim())) === el && el.nextSibling) out.push(': ')
   if (block) out.push('\n')
 }
 
@@ -56,6 +61,7 @@ export function htmlToText(html: string, rootSelector?: string): string {
     .replace(/:\s*\n+\s*/g, ': ')
     .replace(/:\s*:/g, ':')
     .replace(/\n+/g, '\n')
+    .replace(/(^|\n)- *\n/g, '$1- ')
     .replace(/\n?\u0001\n?/g, '\n\n')
     .replace(/\u0001/g, '')
     .replace(/\n{3,}/g, '\n\n')

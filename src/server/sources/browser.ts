@@ -43,7 +43,12 @@ const CHECK = /just a moment|verify you are human|checking your browser|attentio
 const CLEAN = `(() => {
   const root = location.hostname.endsWith('fandom.com') ? (document.querySelector('.mw-parser-output') || document.body) : document.body;
   const copy = root.cloneNode(true);
-  copy.querySelectorAll('script,style,iframe,noscript,object,embed,svg,canvas,form,input,textarea,select,button,[contenteditable],nav,header,footer,.advertisement,.ad-slot,.ad-container,.w-nav,.navbar,.footer,[class*="cookie"],[id*="cookie"]').forEach((n) => n.remove());
+  // A tab the page hides by condition (such as Parts on a fixed-parts unique) is not shown, so its pane is not captured.
+  for (const link of document.querySelectorAll('.w-tab-link.w-condition-invisible')) {
+    const pane = link.getAttribute('aria-controls');
+    if (pane) copy.querySelector('#' + CSS.escape(pane))?.remove();
+  }
+  copy.querySelectorAll('.w-condition-invisible,.w-dyn-bind-empty,script,style,iframe,noscript,object,embed,svg,canvas,form,input,textarea,select,button,[contenteditable],nav,header,footer,.advertisement,.ad-slot,.ad-container,.w-nav,.navbar,.footer,[class*="cookie"],[id*="cookie"]').forEach((n) => n.remove());
   const h1 = document.querySelector('h1');
   return '<!doctype html><html><head><title>' + document.title.replace(/</g, '&lt;') + '</title></head><body><main>' + (copy.querySelector('h1') || !h1 ? '' : '<h1>' + h1.textContent + '</h1>') + copy.innerHTML + '</main></body></html>';
 })()`

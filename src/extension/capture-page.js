@@ -7,9 +7,14 @@
         : document.body;
     if (!root) throw Error("Wait for the article to load, then try again.");
     const copy = root.cloneNode(true);
+    // A tab the page hides by condition is not shown, so its pane is not captured.
+    for (const link of document.querySelectorAll(".w-tab-link.w-condition-invisible")) {
+      const pane = link.getAttribute("aria-controls");
+      if (pane) copy.querySelector("#" + CSS.escape(pane))?.remove();
+    }
     copy
       .querySelectorAll(
-        "script,style,iframe,noscript,object,embed,svg,canvas,form,input,textarea,select,button,[contenteditable],nav,header,footer,.advertisement,.ad-slot,.ad-container,#claptrapedia-selection-overlay",
+        ".w-condition-invisible,.w-dyn-bind-empty,script,style,iframe,noscript,object,embed,svg,canvas,form,input,textarea,select,button,[contenteditable],nav,header,footer,.advertisement,.ad-slot,.ad-container,#claptrapedia-selection-overlay",
       )
       .forEach((node) => node.remove());
     for (const node of [copy, ...copy.querySelectorAll("*")]) {

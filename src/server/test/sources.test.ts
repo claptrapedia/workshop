@@ -28,6 +28,29 @@ describe('capture text and facts', () => {
     assert.doesNotMatch(text, /menu|x\(\)/)
   })
 
+  test('a LootLemon page keeps every tab (About, Variants, Parts) and drops the fields the page hides by condition', () => {
+    const html = `<main><h1>Hellfire</h1><div class="w-tabs">
+      <div class="w-tab-menu"><a class="w-tab-link">About</a><a class="w-tab-link">Variants</a><a class="w-tab-link">Parts</a></div>
+      <div class="w-tab-content">
+        <div class="w-tab-pane w--tab-active"><h3>Hellfire - About</h3><p>The Legendary SMG Hellfire is manufactured by Maliwan.</p></div>
+        <div class="w-tab-pane"><h3>Hellfire - Variants</h3><ul>
+          <li class="stat_container"><div class="stat_attribute">Elements</div><div><img src="fire.svg" alt="Fire"></div></li>
+          <li class="stat_container w-condition-invisible"><div class="stat_attribute">Listed Projectiles</div><div class="stat_value w-dyn-bind-empty"></div></li>
+          <li class="stat_container"><div class="stat_attribute">Weapon Parts</div><div class="stat_value positive">variants</div><div class="stat_value negative w-condition-invisible">fixed parts</div></li>
+          <li class="stat_container w-condition-invisible"><div class="stat_attribute">Splash Anoints</div><div class="stat_value negative">none</div></li>
+        </ul></div>
+        <div class="w-tab-pane"><h3>Hellfire - SMG Parts</h3><h4>Body</h4><ul><li><strong>Body_2</strong>+10% Damage<br><em>-20% Fire Rate</em></li></ul></div>
+      </div></div></main>`
+    const text = htmlToText(html)
+    assert.match(text, /Hellfire - About\nThe Legendary SMG Hellfire is manufactured by Maliwan\./)
+    assert.match(text, /Elements: Fire/)
+    assert.match(text, /Weapon Parts: variants/)
+    assert.match(text, /Hellfire - SMG Parts/)
+    assert.match(text, /- Body_2: \+10% Damage\n-20% Fire Rate/)
+    assert.match(text, /\n- Elements: Fire/)
+    assert.doesNotMatch(text, /fixed parts|Splash Anoints|Listed Projectiles/)
+  })
+
   test('a reworded paragraph keeps the fact hash; a changed number changes it', () => {
     const a = 'Manufacturer: Maliwan\nDamage: 20 - 359\n- Body_1\nThe Hellfire is a strong gun that sets enemies on fire and keeps burning them.'
     const b = 'Manufacturer: Maliwan\nDamage: 20 - 359\n- Body_1\nThis powerful weapon ignites targets and continues to burn them for a long time.'

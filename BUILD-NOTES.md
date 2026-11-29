@@ -124,3 +124,11 @@ These ran live with Claude Code (Sonnet 5.5) against a scratch copy of the datab
   - Two fold totals differ from the spec while the end result matches (the fold count is 172, not 171; the working set is still 1,037).
   - The agent sometimes picks the first example card rather than the highest level.
   - A family or rank the agent names that is not published is left null for review, not added.
+
+## LootLemon tabs · 2026-11-29
+
+LootLemon item pages put About, Variants and Parts (and Changelog; Skills on a class mod) in Webflow tabs. All the panes are in the rendered DOM without clicking, and clicking each tab adds nothing, so Fetch captures every tab, the inactive ones included.
+
+What needed fixing was the opposite problem. The pages also contain fields Webflow hides because they don't apply to that item (`.w-condition-invisible`, `.w-dyn-bind-empty`). Hellfire's Variants read "variants … fixed parts … Splash Anoints possible none" in the capture, where the page shows "Elements: Fire" and "Weapon Parts: variants". Those hidden fields are now dropped, and so is a pane whose tab the page hides (such as Parts on The Clipper, a fixed-parts unique). Stat rows read as `Elements: Fire`, and parts read as `- Body_2: +10% Damage`, then one modifier per line. The extension's whole-page capture drops the same hidden fields.
+
+Checked live on Hellfire, The Clipper, Transfusion and Catalyst; a fixture test in `sources.test.ts` pins it.
