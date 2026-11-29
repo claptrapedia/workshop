@@ -447,7 +447,8 @@ function ownLootlemon(item: Subject): string | null {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
   if (!slug || !item.pilot.lootlemon) return null
-  return `https://www.lootlemon.com${item.pilot.lootlemon}${slug}-bl1`
+  const who = item.itemType === 'class-mod' && item.characterId ? `${slug}-${item.characterId}` : slug
+  return `https://www.lootlemon.com${item.pilot.lootlemon}${who}-bl1`
 }
 
 async function confirmedOwnPage(item: Subject): Promise<string | null> {

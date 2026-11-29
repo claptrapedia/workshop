@@ -114,7 +114,12 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
   useEffect(() => {
     let live = true
     seenDraft.current = null
-    epoch.current = 0
+    epoch.current += 1
+    setView(null)
+    setDraft(null)
+    setError('')
+    setUrl('')
+    setCapture(null)
     const pull = () => {
       const started = epoch.current
       api<ResearchView>(`/api/research?id=${encodeURIComponent(id)}`)
@@ -124,7 +129,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
           const previous = seenDraft.current
           seenDraft.current = incoming
           setView((current) => {
-            if (!current) return next
+            if (!current || current.candidateId !== next.candidateId) return next
             const same =
               current.canWrite === next.canWrite &&
               JSON.stringify(current.sources) === JSON.stringify(next.sources) &&
@@ -134,7 +139,7 @@ export function Review({ id, records }: { id: string; records: RawRecord[] | nul
           })
           setDraft((current) => {
             const key = current == null ? null : JSON.stringify(current)
-            if (key != null && key !== previous && key !== incoming) return current
+            if (previous != null && key != null && key !== previous && key !== incoming) return current
             if (key === incoming) return current
             return next.draft
           })

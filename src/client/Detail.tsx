@@ -41,6 +41,7 @@ export function Detail({
 
   useEffect(() => {
     let live = true
+    setDetail(null)
     setRecords(null)
     setError('')
     api<CandidateDetail>(`/api/candidates/detail?id=${encodeURIComponent(id)}`)
@@ -329,7 +330,7 @@ export function Detail({
         </Box>
       )}
 
-      {pilotForPath(detail.path) && <Review id={detail.candidateId} records={records} />}
+      {pilotForPath(detail.path) && <Review key={detail.candidateId} id={detail.candidateId} records={records} />}
 
       {!pilotForPath(detail.path) && (
       <>
