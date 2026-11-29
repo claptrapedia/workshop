@@ -63,6 +63,10 @@ export type ItemDraft = {
   drops: { enemies: SourceRef[]; locations: SourceRef[]; missions: SourceRef[]; pools: string[] }
   references: string[]
   conflicts: string[]
+  /** Prose fields that record a fact the published sentence does not, with the reason. */
+  changed?: Record<string, string>
+  /** Drop sources the operator removed. Removing one does not remove the others. */
+  drops_removed?: { enemy_id?: string | null; location_id?: string | null; mission_id?: string | null; pool_id?: string | null }[]
 }
 
 export type EnemyDraft = {
@@ -79,6 +83,7 @@ export type EnemyDraft = {
   locations: SourceRef[]
   missions: SourceRef[]
   conflicts: string[]
+  changed?: Record<string, string>
 }
 
 export type LocationDraft = {
@@ -90,6 +95,7 @@ export type LocationDraft = {
   summary: string
   description: string | null
   conflicts: string[]
+  changed?: Record<string, string>
 }
 
 export type MissionDraft = {
@@ -103,6 +109,7 @@ export type MissionDraft = {
   description: string | null
   enemies: SourceRef[]
   conflicts: string[]
+  changed?: Record<string, string>
 }
 
 /** A base row from the published migration whose description is still null (chunk 12). */
@@ -116,6 +123,7 @@ export type BaseDraft = {
   description: string | null
   card_line: string | null
   conflicts: string[]
+  changed?: Record<string, string>
 }
 
 export type Draft = ItemDraft | EnemyDraft | LocationDraft | MissionDraft | BaseDraft
