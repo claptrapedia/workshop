@@ -21,6 +21,7 @@
     "dbmate": "^2.38.2",
     "fflate": "^0.8.3",
     "lucide-react": "^1.83.0",
+    "node-html-parser": "^9.0.7",
     "playwright": "1.65.1",
     "postgres": "^4.1.1",
     "react": "^19.3.1",

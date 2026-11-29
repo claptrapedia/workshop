@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Box } from '@mui/material'
-import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { listenForHelper } from './extension.ts'
 import AppHeader from './shell/AppHeader.tsx'
 import WorkBar from './shell/WorkBar.tsx'
 import TypeRail from './shell/TypeRail.tsx'
@@ -20,9 +22,22 @@ export default function App() {
   const main = useRef<HTMLDivElement>(null)
   const ready = !!state?.ready
 
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+
   useEffect(() => {
     main.current?.scrollTo({ top: 0 })
   }, [pathname])
+
+  // The extension sends captures back here, and asks to return to the item it opened.
+  useEffect(
+    () =>
+      listenForHelper(
+        (owner) => navigate(owner.startsWith('proof:') || owner.startsWith('shared:') ? '/sources' : `/items/${encodeURIComponent(owner)}`),
+        () => void qc.invalidateQueries(),
+      ),
+    [navigate, qc],
+  )
 
   return (
     <Box sx={{ position: 'relative', display: 'flex', height: '100dvh', flexDirection: 'column', overflow: 'hidden', bgcolor: C.background }}>

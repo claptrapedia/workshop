@@ -1,0 +1,126 @@
+import { htmlToText } from './text.ts'
+
+/**
+ * The Borderlands Wiki on Fandom through the MediaWiki parse API. A browser is not needed.
+ * A redirect is followed, and a redirect to a section stores that section.
+ */
+
+export const WIKI_HOST = 'borderlands.fandom.com'
+const API = `https://${WIKI_HOST}/api.php`
+const UA = 'ClaptrapediaWorkshop/1.0 (local catalogue research)'
+
+export function wikiTitle(url: string): string | null {
+  try {
+    const u = new URL(url)
+    if (u.hostname !== WIKI_HOST) return null
+    const m = /^\/wiki\/(.+)$/.exec(u.pathname)
+    if (m) return decodeURIComponent(m[1]!).replace(/_/g, ' ')
+    const t = u.searchParams.get('title')
+    return t ? t.replace(/_/g, ' ') : null
+  } catch {
+    return null
+  }
+}
+
+export function wikiUrl(title: string): string {
+  return `https://${WIKI_HOST}/wiki/${encodeURIComponent(title.replace(/ /g, '_')).replace(/%2F/g, '/').replace(/%3A/g, ':').replace(/%28/g, '(').replace(/%29/g, ')')}`
+}
+
+async function api<T>(params: Record<string, string>): Promise<T> {
+  const url = `${API}?${new URLSearchParams({ format: 'json', formatversion: '2', ...params })}`
+  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' } })
+  const body = await res.text()
+  if (!res.ok) throw new Error(`The wiki API returned ${res.status} for ${url}\n\n${body.slice(0, 4000)}`)
+  let data: T & { error?: { code: string; info: string } }
+  try {
+    data = JSON.parse(body)
+  } catch {
+    throw new Error(`The wiki API did not return JSON for ${url}\n\n${body.slice(0, 4000)}`)
+  }
+  if (data.error) throw new Error(`The wiki API said ${data.error.code}: ${data.error.info} (${url})`)
+  return data
+}
+
+export type WikiRevision = { title: string; revid: number; timestamp: string; missing: boolean }
+
+/** The change signal: the revision id and timestamp. Checked before downloading the page. */
+export async function wikiRevision(title: string): Promise<WikiRevision> {
+  const data = await api<{ query: { pages: { title: string; missing?: boolean; revisions?: { revid: number; timestamp: string }[] }[] } }>({
+    action: 'query',
+    prop: 'revisions',
+    titles: title,
+    rvprop: 'ids|timestamp',
+    redirects: '1',
+  })
+  const page = data.query.pages[0]
+  if (!page || page.missing || !page.revisions?.[0]) return { title, revid: 0, timestamp: '', missing: true }
+  return { title: page.title, revid: page.revisions[0].revid, timestamp: page.revisions[0].timestamp, missing: false }
+}
+
+export type WikiPage = {
+  title: string
+  revid: number
+  timestamp: string
+  html: string
+  text: string
+  wikitext: string
+  redirectedFrom: string | null
+  section: string | null
+}
+
+export async function wikiParse(requested: string): Promise<WikiPage> {
+  type Parse = { parse: { title: string; revid: number; text: string; wikitext?: string; redirects?: { from: string; to: string; tofragment?: string }[]; sections?: { index: string; line: string; anchor: string }[] } }
+  const base = await api<Parse>({ action: 'parse', page: requested, prop: 'text|revid|wikitext|sections', redirects: '1', disableeditsection: '1' })
+  const redirect = base.parse.redirects?.[0]
+  let html = base.parse.text
+  let wikitext = base.parse.wikitext ?? ''
+  let section: string | null = null
+  if (redirect?.tofragment) {
+    const anchor = redirect.tofragment.replace(/ /g, '_')
+    const hit = base.parse.sections?.find((s) => s.anchor === anchor || s.line === redirect.tofragment)
+    if (hit) {
+      const part = await api<Parse>({ action: 'parse', page: base.parse.title, prop: 'text|wikitext', section: hit.index, disableeditsection: '1' })
+      html = part.parse.text
+      wikitext = part.parse.wikitext ?? wikitext
+      section = hit.line
+    }
+  }
+  const revision = await wikiRevision(base.parse.title)
+  return {
+    title: base.parse.title,
+    revid: base.parse.revid,
+    timestamp: revision.timestamp,
+    html,
+    text: `${base.parse.title}${section ? ` § ${section}` : ''}\n\n${htmlToText(html, '.mw-parser-output')}`,
+    wikitext,
+    redirectedFrom: redirect ? redirect.from : null,
+    section,
+  }
+}
+
+/** The infobox fields in the wikitext, such as manufacturer = Maliwan. */
+export function infobox(wikitext: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  const start = wikitext.search(/\{\{\s*infobox/i)
+  if (start < 0) return out
+  let depth = 0
+  let end = start
+  for (let i = start; i < wikitext.length - 1; i++) {
+    if (wikitext[i] === '{' && wikitext[i + 1] === '{') {
+      depth++
+      i++
+    } else if (wikitext[i] === '}' && wikitext[i + 1] === '}') {
+      depth--
+      i++
+      if (depth === 0) {
+        end = i
+        break
+      }
+    }
+  }
+  for (const line of wikitext.slice(start, end).split('\n')) {
+    const m = /^\s*\|\s*([\w ]+?)\s*=\s*(.*)$/.exec(line)
+    if (m && m[2]!.trim()) out[m[1]!.trim()] = m[2]!.replace(/‎/g, '').trim()
+  }
+  return out
+}

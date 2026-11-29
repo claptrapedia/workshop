@@ -34,3 +34,14 @@ The store lives in `.data/store` (git-ignored). The tests use the capture zip at
 - A failed call tries the other CLI once; a call with no output for five minutes is killed as hung and tries the other CLI once; both failing throws with every stdout and stderr in full. A rejected model name is logged with the models that CLI lists and a substitute (`sonnet`, or the next `sol` model in Codex's cache) is used. A missing selected CLI is a hard error.
 - **Settings → Agents** sends one short prompt to the header's agent and shows the reply and the model. Checked live on 2026-11-29: Claude Code answered with `claude-sonnet-5-5` in 4.0s, Codex with `gpt-6.2-sol` in 6.1s.
 - Tests use stub `claude` and `codex` scripts on PATH for success, failure, hang, rejected model and missing CLI.
+
+## Chunk 3 · One source
+
+- **Wiki proof** (`Sources` screen): MediaWiki parse API for `Hellfire_(Borderlands)`, no browser. Saved revision 541461 (2026-01-06T03:09:57Z) and `manufacturer = Maliwan` from the infobox wikitext.
+- **LootLemon proof**: Playwright, headless Chromium, rendered DOM of `https://www.lootlemon.com/weapon/hellfire-bl1`. Saved the 22 part names the render contained (Body_1 … Stock_5, Twisted, Thumper). A plain GET is recorded beside it for comparison and does not count.
+- **Fetch**: wiki URLs go through the parse API (redirects followed, a redirect to a section stores that section); everything else is rendered in Chromium. The cleaned DOM is converted to the stored text in `src/server/sources/text.ts`. A page that shows a check is a warning with the response the browser got, and Open stays the way through.
+- **Change signals**: wiki revision id and timestamp; for other pages ETag and Last-Modified plus a hash of the normalised facts (short labelled lines, numbers, list items, table rows; prose sentences are left out).
+- **Open** asks the server for a 30-minute ticket and hands the page to the extension. Without the extension the page simply opens in a new tab.
+- **Capture modal** shows the exact stored text with **Copy**, no editor.
+- **Extension**: `src/extension` is Borderlens Page Capture 1.3.0 copied and rebranded (names, message channels, meta tag, default port 7914, dark Claptrapedia colours). Install it unpacked from that folder; instructions are in its README and on the Sources screen.
+- Tests: text conversion, fact hashing, URL normalisation, one capture per URL, extension tickets. The two live proofs run with `WORKSHOP_LIVE=1 pnpm test` (they passed on 2026-11-29).

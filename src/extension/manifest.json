@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Claptrapedia Page Capture",
+  "version": "1.3.0",
+  "description": "Send the wiki or Lootlemon article you are viewing to your local Claptrapedia workshop.",
+  "author": "keogh",
+  "homepage_url": "http://127.0.0.1:7914",
+  "minimum_chrome_version": "120",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send article to Claptrapedia"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
