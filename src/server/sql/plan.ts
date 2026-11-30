@@ -3,6 +3,7 @@ import { schemaTables } from '../catalogue/schema.ts'
 import { BASE_TABLES, ORDER, TABLES } from './tables.ts'
 import { same, type Value } from './literal.ts'
 import { GAME_ID, slugify } from '../../shared/vocab.ts'
+import { siteImagePath } from '../images.ts'
 import type { Draft, ItemDraft } from '../../shared/draft.ts'
 
 /**
@@ -123,7 +124,7 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
   if (draft.subtype_id) refs.push({ table: 'item_subtypes', where: { id: draft.subtype_id, item_type_id: draft.item_type_id }, label: `subtype ${draft.item_type_id}/${draft.subtype_id}` })
   if (draft.character_id) refs.push({ table: 'characters', where: { id: draft.character_id, game_id: game }, label: `character ${draft.character_id}` })
 
-  if (ctx.image && on('item_images')) ops.push(...(await linkOps('item_images', label('item_images'), [{ ...base, kind: 'card', path: ctx.image }], base)))
+  if (ctx.image && on('item_images')) ops.push(...(await linkOps('item_images', label('item_images'), [{ ...base, kind: 'card', path: siteImagePath(ctx.image) }], base)))
   if (on('item_manufacturers')) {
     ops.push(...(await linkOps('item_manufacturers', label('item_manufacturers'), draft.manufacturers.map((m) => ({ ...base, manufacturer_id: m })), base)))
     for (const m of draft.manufacturers) refs.push({ table: 'game_manufacturers', where: { game_id: game, manufacturer_id: m }, label: `manufacturer ${m} in ${game}` })

@@ -59,7 +59,7 @@ describe('the first migration for one weapon', () => {
     assert.equal(item.kind, 'insert')
     assert.equal(item.values.dlc_id, null)
     assert.equal(item.values.plain, false)
-    assert.equal(p.ops.find((o) => o.table === 'item_images')!.values.path, 'borderlands/weapons/hellfire.png')
+    assert.equal(p.ops.find((o) => o.table === 'item_images')!.values.path, 'borderlands/weapons/hellfire.webp', 'the workshop PNG is published as the WebP the site serves')
     assert.equal(p.ops.find((o) => o.table === 'item_elements')!.values.multiplier_min, 4)
     const sql = renderUp(p.ops)
     assert.match(sql, /INSERT INTO catalogue\.items \(id, game_id, dlc_id, slug, name/)
@@ -105,7 +105,15 @@ describe('updates to a published row', () => {
     catalogue.item_rarities = [{ item_id: 'hellfire', game_id: 'borderlands', rarity_id: 'legendary' }]
     catalogue.item_elements = [{ item_id: 'hellfire', game_id: 'borderlands', element_id: 'incendiary', multiplier_min: 4, multiplier_max: 4 }]
     catalogue.item_references = [{ item_id: 'hellfire', game_id: 'borderlands', url: 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)' }]
+    catalogue.item_images = [{ item_id: 'hellfire', game_id: 'borderlands', kind: 'card', path: 'borderlands/weapons/hellfire.webp' }]
+  })
+
+  test('a card published under its old .png path is updated to the .webp', async () => {
     catalogue.item_images = [{ item_id: 'hellfire', game_id: 'borderlands', kind: 'card', path: 'borderlands/weapons/hellfire.png' }]
+    const p = await plan.planItem(hellfire({}), ctx, 5)
+    const op = p.ops.find((o) => o.table === 'item_images')!
+    assert.equal(op.kind, 'update')
+    assert.equal(op.values.path, 'borderlands/weapons/hellfire.webp')
   })
 
   test('a reworded summary with the same facts stays out; nothing changed means already applied', async () => {

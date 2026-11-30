@@ -5,6 +5,7 @@ import { findRow } from '../library.ts'
 import { approveDraft, getDraft, markExported } from '../research/drafts.ts'
 import { buildBatch, dbmateTest, newTimestamp, renderBatchFile, sha, type Entry } from './pipeline.ts'
 import { now, run } from '../store/db.ts'
+import { imagesDetail, imagesSummary, publishImages } from './site-images.ts'
 import { log } from '../work.ts'
 
 /**
@@ -48,8 +49,9 @@ export async function autoMigrate(candidateIds: string[]): Promise<{ file: strin
   const dest = path.join(migrations, fileName)
   fs.writeFileSync(dest, sql, { flag: 'wx' })
   for (const e of entries) markExported(e.candidateId, e.revision, fileName)
-  run('INSERT INTO exports (file, path, sql_hash, selection, kind, images, at) VALUES (?, ?, ?, ?, ?, ?, ?)', fileName, dest, sha(sql), JSON.stringify(batch.entries), 'update', '[]', now())
+  const images = await publishImages(batch.ops)
+  run('INSERT INTO exports (file, path, sql_hash, selection, kind, images, at) VALUES (?, ?, ?, ?, ?, ?, ?)', fileName, dest, sha(sql), JSON.stringify(batch.entries), 'update', JSON.stringify(images), now())
   const models = entries.map((e) => getDraft(e.candidateId)?.proseModel).filter(Boolean).join(', ')
-  log({ level: 'success', action: 'update', message: `${names} · facts changed. Tested update written: ${fileName}. Prose by ${models || 'the agent'}. Not applied and not committed.`, detail: result.output })
+  log({ level: 'success', action: 'update', message: `${names} · facts changed. Tested update written: ${fileName}. Prose by ${models || 'the agent'}.${images.length ? ` ${imagesSummary(images)}` : ''} Not applied and not committed.`, detail: images.length ? `${result.output}\n${imagesDetail(images)}` : result.output })
   return { file: fileName, ok: true }
 }

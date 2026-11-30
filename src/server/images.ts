@@ -74,3 +74,23 @@ export function imagePathOnDisk(rel: string): string | null {
   if (!full.startsWith(path.resolve(paths().img) + path.sep)) return null
   return fs.existsSync(full) ? full : null
 }
+
+/**
+ * The site serves every card as WebP, converted at export. The catalogue stores that path:
+ * borderlands/weapons/hellfire.png in src/data/img is borderlands/weapons/hellfire.webp there.
+ */
+export function siteImagePath(rel: string): string {
+  return rel.replace(/\.(png|jpe?g|webp)$/i, '') + '.webp'
+}
+
+/** The workshop file behind a path: itself, or the same name as PNG, JPEG or WebP (a site path names the .webp). */
+export function imageSourceOnDisk(rel: string): string | null {
+  const exact = imagePathOnDisk(rel)
+  if (exact) return exact
+  const stem = rel.replace(/\.(png|jpe?g|webp)$/i, '')
+  for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
+    const found = imagePathOnDisk(`${stem}.${ext}`)
+    if (found) return found
+  }
+  return null
+}

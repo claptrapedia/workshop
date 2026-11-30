@@ -6,6 +6,7 @@ import { checkout } from '../catalogue/schema.ts'
 import { catalogueUp } from '../catalogue/db.ts'
 import { findRow } from '../library.ts'
 import { getDraft } from '../research/drafts.ts'
+import { imagesDetail, imagesSummary } from '../migrate/site-images.ts'
 import { applyLocally, buildBatch, exportMigration, exportState, exportsList, history, latestTest, previewEntry, testMigration } from '../migrate/pipeline.ts'
 import { CONTAINER, IMAGE } from '../migrate/docker.ts'
 import { invalidate, log, task } from '../work.ts'
@@ -139,8 +140,7 @@ export function migrateRoutes(router: Router): void {
     task('Exporting the tested migration', async () => {
       try {
         const out = await exportMigration()
-        const copied = out.images.filter((i) => i.action === 'copied').length
-        log({ level: 'success', action: 'export', message: `${out.entries.join(', ')} exported · ${out.file}. ${copied ? `${copied} card image${copied > 1 ? 's' : ''} copied to the site.` : 'No card image needed copying.'} Nothing was migrated; commit the file in the database repo.`, detail: `${out.path}\n${out.images.map((i) => `${i.action}: ${i.path}`).join('\n')}` })
+        log({ level: 'success', action: 'export', message: `${out.entries.join(', ')} exported · ${out.file}. ${imagesSummary(out.images)} Nothing was migrated; commit the file in the database repo.`, detail: `${out.path}\n${imagesDetail(out.images)}` })
         invalidate('queue', 'list', 'groups', 'candidate', 'draft')
         return out
       } catch (error) {

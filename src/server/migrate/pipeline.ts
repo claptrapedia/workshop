@@ -9,7 +9,7 @@ import { getDraft, markExported } from '../research/drafts.ts'
 import { checkAgainstSchema, conflictingEdits, missingReferences, planDraft, type Plan, type RowOp } from '../sql/plan.ts'
 import { renderFile, renderUp } from '../sql/emit.ts'
 import { sh, startTestDb, stopTestDb, testPsql, DockerProblem } from './docker.ts'
-import { imagePathOnDisk } from '../images.ts'
+import { publishImages, type SiteImage } from './site-images.ts'
 import type { Draft } from '../../shared/draft.ts'
 
 /**
@@ -218,7 +218,7 @@ export async function exportState(): Promise<ExportState> {
   return { ready: true, reason: null, test, destination, existing }
 }
 
-export type ExportResult = { file: string; path: string; images: { path: string; action: 'copied' | 'unchanged' | 'missing' }[]; entries: string[] }
+export type ExportResult = { file: string; path: string; images: SiteImage[]; entries: string[] }
 
 export async function exportMigration(): Promise<ExportResult> {
   const state = await exportState()
@@ -230,26 +230,7 @@ export async function exportMigration(): Promise<ExportResult> {
   if (clash || fs.existsSync(dest)) throw new Error(`A migration with version ${version} is already in db/migrations (${clash ?? test.fileName}).`)
   fs.writeFileSync(dest, test.sql, { flag: 'wx' })
   const batch = await buildBatch()
-  const images: ExportResult['images'] = []
-  const site = env().siteDir
-  for (const op of batch.ops) {
-    if (op.table !== 'item_images') continue
-    const rel = String(op.values.path)
-    const src = imagePathOnDisk(rel)
-    if (!src || !site) {
-      images.push({ path: rel, action: 'missing' })
-      continue
-    }
-    const target = path.join(site, 'public/img', rel)
-    const bytes = fs.readFileSync(src)
-    if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) {
-      images.push({ path: rel, action: 'unchanged' })
-      continue
-    }
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, bytes)
-    images.push({ path: rel, action: 'copied' })
-  }
+  const images = await publishImages(batch.ops)
   for (const e of batch.entries) {
     markExported(e.candidateId, e.revision, test.fileName)
     run('DELETE FROM queue WHERE candidate_id = ?', e.candidateId)

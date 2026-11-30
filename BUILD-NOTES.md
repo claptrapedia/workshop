@@ -189,3 +189,11 @@ After a page is fetched for a row (Fetch, Fetch all, Draft's fetches, or an exte
 The `source_images` table records every judged picture per row: kept, passed (left out by the agent) or deleted (the trash can removes the file). A picture is never asked about twice, so a later fetch only looks at new ones and a deleted picture does not come back. The References pane shows each page's kept pictures as a strip of thumbnails with a trash can, and a viewer with the file path, size, the agent's reason and links to the original and the page. The image button in the pane's header chooses again from pages already fetched, without fetching.
 
 The wiki's image host is behind a Cloudflare challenge that refuses automated downloads, from Node and from the app's Chromium alike. The workshop does not try to get round it: a wiki picture the agent picks (judged from its file name, alt text and place on the page) is recorded as "not saved" with the reason. LootLemon pictures download normally.
+
+## Card art goes to the site as WebP
+
+- Card art is supplied as PNG in `src/data/img` and stays PNG there (the lossless master).
+- The catalogue path is the site's: `borderlands/weapons/hellfire.png` in the workshop is written to `item_images.path` as `borderlands/weapons/hellfire.webp` (`siteImagePath`). A card already published under a `.png` path gets an update to the `.webp`.
+- Export (and the automatic update migration) converts each card with sharp, WebP quality 90, alpha lossless, into `site/public/img/<path>.webp` (`migrate/site-images.ts`). A source that is already WebP is copied byte for byte. Unchanged bytes are left alone. No PNG reaches the site.
+- On the 257 cards: 101 MB as PNG, about 11 MB as WebP.
+- The workshop's `/img/` route serves a `.webp` catalogue path from the PNG it came from, so the Preview still shows it.

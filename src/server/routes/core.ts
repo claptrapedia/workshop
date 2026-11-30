@@ -5,7 +5,7 @@ import { HttpError, MIME, sendFile, type Router } from '../http.ts'
 import { metaGet, run } from '../store/db.ts'
 import { AGENTS, getAgent, setAgent } from '../agents/choice.ts'
 import { ExtractRejected, installExtract, stageZip, storeReady } from '../extract/import.ts'
-import { imageList, imagePathOnDisk, refreshImages } from '../images.ts'
+import { imageList, imageSourceOnDisk, refreshImages } from '../images.ts'
 import {
   chooseImage,
   clearTypeCorrection,
@@ -226,7 +226,8 @@ export function coreRoutes(router: Router): void {
   )
 
   router.get('/img/:rel*', (ctx) => {
-    const file = imagePathOnDisk(ctx.params.rel!)
+    // A catalogue path names the site's .webp; the workshop shows the file it came from.
+    const file = imageSourceOnDisk(ctx.params.rel!)
     if (!file) throw new HttpError(404, 'No such image.')
     sendFile(ctx.res, file, MIME[path.extname(file).slice(1).toLowerCase()] ?? 'application/octet-stream')
   })
