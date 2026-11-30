@@ -8,7 +8,7 @@ import { useAction, useWork } from '../work.tsx'
 import { C, GROUP_HUE, MONO } from '../theme.ts'
 import { Chip, DataChip, Facts, Kicker, MonoButton, OutputBlock, Panel, TextAction } from '../ui/kit.tsx'
 import { StatusTag } from './Library.tsx'
-import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLabel, subtypeLabel } from '../../shared/vocab.ts'
+import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLabel, subtypeLabel, takesCardImage } from '../../shared/vocab.ts'
 import type { CandidateDetail, RawRecord } from '../../shared/types.ts'
 import { ItemWork } from './ItemWork.tsx'
 
@@ -43,7 +43,7 @@ function ImagePicker({ item, onClose }: { item: CandidateDetail; onClose: () => 
   const { data: files = [] } = useQuery({ queryKey: KEYS.images, queryFn: () => get<string[]>('/api/images') })
   const [q, setQ] = useState(item.slug)
   const act = useAction()
-  const folder = itemType(item.itemType)?.folder
+  const folder = item.group === 'enemy' ? 'enemies' : itemType(item.itemType)?.folder
   const shown = files.filter((f) => f.toLowerCase().includes(q.toLowerCase())).sort((a, b) => Number(!folder || !b.includes(`/${folder}/`)) - Number(!folder || !a.includes(`/${folder}/`)))
   const choose = async (rel: string | null) => {
     await act(() => post(`/api/candidates/${encodeURIComponent(item.id)}/image`, { path: rel }))
@@ -261,7 +261,7 @@ export default function Item() {
           </Box>
         )}
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '168px 1fr' } }}>
-          {item.itemType || ['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'].includes(item.group) ? <CardImage item={item} /> : <Box />}
+          {item.itemType || takesCardImage(item.group) ? <CardImage item={item} /> : <Box />}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               <DataChip color={hue}>{groupLabel(item.group)}</DataChip>

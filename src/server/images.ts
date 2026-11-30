@@ -45,8 +45,14 @@ export function imageExists(rel: string): boolean {
   return imageFiles().has(rel)
 }
 
-/** The path the bucket and the slug point at, such as borderlands/weapons/hellfire.png. */
-export function expectedImage(input: { itemType: string | null; name: string; characterId: string | null }): string | null {
+type ImageInput = { itemType: string | null; name: string; characterId: string | null; group?: string; family?: string | null }
+
+/**
+ * The path the bucket and the slug point at, such as borderlands/weapons/hellfire.png. An enemy
+ * keeps its family folder: borderlands/enemies/bandits/bone-head.png. No family, no path.
+ */
+export function expectedImage(input: ImageInput): string | null {
+  if (input.group === 'enemy') return input.family ? `${GAME_ID}/enemies/${slugify(input.family)}/${slugify(input.name)}.png` : null
   const type = itemType(input.itemType)
   if (!type) return null
   if (type.id === 'artifact') {
@@ -57,7 +63,7 @@ export function expectedImage(input: { itemType: string | null; name: string; ch
 }
 
 /** The image a row shows: the operator's choice, else the file that matches the bucket and the slug. */
-export function matchImage(input: { itemType: string | null; name: string; characterId: string | null; chosen: string | null }): string | null {
+export function matchImage(input: ImageInput & { chosen: string | null }): string | null {
   if (input.chosen) return imageExists(input.chosen) ? input.chosen : null
   const expected = expectedImage(input)
   if (!expected) return null

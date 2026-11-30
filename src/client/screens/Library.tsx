@@ -208,7 +208,7 @@ function RemovedSection({ open, onToggle }: { open: boolean; onToggle: () => voi
 function NoImagePanel({ onClose }: { onClose: () => void }) {
   const { data: rows = [] } = useQuery({ queryKey: [...KEYS.list, 'noImage'], queryFn: () => get<ListRow[]>('/api/list?noImage=1') })
   return (
-    <Panel title="Without a card image" kicker={`${rows.length} working items · src/data/img`} accent={C.warn} actions={<TextAction onClick={onClose}><X /> Close</TextAction>} dense>
+    <Panel title="Without a card image" kicker={`${rows.length} working items and enemies · src/data/img`} accent={C.warn} actions={<TextAction onClick={onClose}><X /> Close</TextAction>} dense>
       <Box sx={{ maxHeight: 360, overflowY: 'auto' }}>
         {rows.map((row) => (
           <Box key={row.id} component={Link} to={`/items/${encodeURIComponent(row.id)}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: '1px solid rgba(35,41,52,0.3)', px: 2, py: 1, '&:hover': { bgcolor: 'rgba(255,255,255,0.03)' } }}>

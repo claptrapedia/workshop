@@ -54,6 +54,11 @@ export const ITEM_TYPES: { id: ItemTypeId; label: string; plural: string; folder
 
 export const ITEM_TYPE_IDS = new Set<string>(ITEM_TYPES.map((type) => type.id))
 
+/** Rows with a card image in src/data/img: every item type, and enemies (under enemies/<family>/). */
+export function takesCardImage(group: string): boolean {
+  return ITEM_TYPE_IDS.has(group) || group === 'enemy'
+}
+
 export function itemType(id: string | null | undefined) {
   return ITEM_TYPES.find((type) => type.id === id) ?? null
 }

@@ -9,13 +9,13 @@ import type { CandidateDetail, GroupNode, ListRow, RawRecord } from '../shared/t
 import {
   CHARACTERS,
   ITEM_TYPES,
-  ITEM_TYPE_IDS,
   WORKING_GROUPS,
   characterLabel,
   groupLabel,
   itemType,
   slugify,
   subtypeLabel,
+  takesCardImage,
   type Status,
 } from '../shared/vocab.ts'
 
@@ -104,7 +104,7 @@ function toRow(j: Joined): Row {
     origin: j.origin,
     status: statusOf(j),
     found: !!j.found_at,
-    image: ITEM_TYPE_IDS.has(group) ? matchImage({ itemType: itemTypeId, name, characterId, chosen: imageChosen ? j.c_image : null }) : null,
+    image: takesCardImage(group) ? matchImage({ itemType: itemTypeId, name, characterId, group, family: j.family, chosen: imageChosen ? j.c_image : null }) : null,
     duplicates: [],
     removed: removedByOperator || removedAutomatically,
     removedReason: removedByOperator ? (j.c_reason ?? 'Deleted by the operator.') : removedAutomatically ? j.auto_reason : null,
@@ -241,7 +241,7 @@ export function listRows(query: ListQuery): Row[] {
     list = list.filter((r) => r.name.toLowerCase().includes(q) || r.extractName.toLowerCase().includes(q) || r.pathOriginal.toLowerCase().includes(q))
   }
   if (query.status) list = list.filter((r) => matchesStatus(r, query.status!))
-  if (query.noImage) list = list.filter((r) => ITEM_TYPE_IDS.has(r.group) && !r.image)
+  if (query.noImage) list = list.filter((r) => takesCardImage(r.group) && !r.image)
   return list.sort((a, b) => groupKey(a).localeCompare(groupKey(b)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 

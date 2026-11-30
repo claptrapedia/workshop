@@ -1,4 +1,5 @@
-import { planDeps, rowOp, type Plan, type Ref, type RowOp } from './plan.ts'
+import { linkOps, planDeps, rowOp, type ItemContext, type Plan, type Ref, type RowOp } from './plan.ts'
+import { siteImagePath } from '../images.ts'
 import { resolveRef } from './resolve.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
@@ -9,7 +10,7 @@ function changes(draft: Draft): Set<string> {
   return new Set(Object.keys(draft.changed ?? {}))
 }
 
-export async function planOther(draft: Draft, _maxChunk = 99): Promise<Plan> {
+export async function planOther(draft: Draft, _maxChunk = 99, ctx: ItemContext | null = null): Promise<Plan> {
   const game = GAME_ID
   const ops: RowOp[] = []
   const refs: Ref[] = []
@@ -28,6 +29,11 @@ export async function planOther(draft: Draft, _maxChunk = 99): Promise<Plan> {
     if (draft.kind === 'mission') values.story = draft.story
     const op = rowOp(table, `${draft.id} · ${table}`, values, published, changes(draft))
     if (op) ops.push(op)
+    // The card the enemy's row matched, as the WebP the site serves. Only when the file exists.
+    if (draft.kind === 'enemy' && ctx?.image) {
+      const base = { enemy_id: draft.id, game_id: game }
+      ops.push(...(await linkOps('enemy_images', `${draft.id} · enemy_images`, [{ ...base, kind: 'card', path: siteImagePath(ctx.image) }], base)))
+    }
     if (draft.dlc_id) refs.push({ table: 'dlcs', where: { id: draft.dlc_id, game_id: game }, label: `dlc ${draft.dlc_id}` })
     if (draft.kind === 'mission') {
       const have = await planDeps.rows('mission_enemies', { mission_id: draft.id, game_id: game })

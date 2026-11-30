@@ -7,11 +7,14 @@ import type { RowOp } from '../sql/plan.ts'
 
 /**
  * Card art is supplied as PNG in src/data/img and goes to the site as WebP: each item_images
- * row a migration writes names a .webp under the site's public/img, and Export writes that file.
+ * or enemy_images row a migration writes names a .webp under the site's public/img, and Export writes that file.
  * Quality 90 with lossless alpha: about a tenth of the PNG, with no visible difference.
  */
 
 export type SiteImage = { path: string; from: string | null; action: 'converted' | 'copied' | 'unchanged' | 'missing' }
+
+/** The tables whose path column names a card the site serves. */
+export const IMAGE_TABLES = new Set(['item_images', 'enemy_images'])
 
 export const WEBP = { quality: 90, alphaQuality: 100, effort: 6 } as const
 
@@ -19,13 +22,13 @@ export async function toWebp(file: string): Promise<Buffer> {
   return sharp(file).webp(WEBP).toBuffer()
 }
 
-/** Writes the .webp for every card image the ops name into the site checkout. */
+/** Writes the .webp for every item and enemy card the ops name into the site checkout. */
 export async function publishImages(ops: RowOp[]): Promise<SiteImage[]> {
   const out: SiteImage[] = []
   const site = env().siteDir
   const root = site ? path.resolve(site, 'public/img') : null
   for (const op of ops) {
-    if (op.table !== 'item_images' || op.kind === 'delete') continue
+    if (!IMAGE_TABLES.has(op.table) || op.kind === 'delete') continue
     const rel = String(op.values.path)
     const src = imageSourceOnDisk(rel)
     const target = root ? path.resolve(root, rel) : null

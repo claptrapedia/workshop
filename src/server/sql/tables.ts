@@ -31,6 +31,7 @@ export const TABLES: Record<string, TableMap> = {
   item_tags: { table: 'item_tags', key: ['item_id', 'game_id', 'keyword'], columns: ['item_id', 'game_id', 'keyword'], chunk: 8 },
   keywords: { table: 'keywords', key: ['keyword'], columns: ['keyword', 'effect_id', 'element_id', 'manufacturer_id', 'rarity_id', 'family_id', 'rank_id', 'class_id', 'item_type_id', 'subtype_id', 'character_id', 'game_id'], chunk: 8 },
   enemies: { table: 'enemies', key: ['id', 'game_id'], columns: ['id', 'game_id', 'dlc_id', 'slug', 'name', 'kind', 'family_id', 'rank_id', 'summary', 'description'], prose: ['summary', 'description'], chunk: 9 },
+  enemy_images: { table: 'enemy_images', key: ['enemy_id', 'game_id', 'kind'], columns: ['enemy_id', 'game_id', 'kind', 'path'], chunk: 9 },
   locations: { table: 'locations', key: ['id', 'game_id'], columns: ['id', 'game_id', 'dlc_id', 'slug', 'name', 'summary', 'description'], prose: ['summary', 'description'], chunk: 9 },
   missions: { table: 'missions', key: ['id', 'game_id'], columns: ['id', 'game_id', 'dlc_id', 'slug', 'name', 'story', 'summary', 'description'], prose: ['summary', 'description'], chunk: 9 },
   mission_enemies: { table: 'mission_enemies', key: ['mission_id', 'game_id', 'enemy_id'], columns: ['mission_id', 'game_id', 'enemy_id'], chunk: 9 },
@@ -60,7 +61,7 @@ export const TABLES: Record<string, TableMap> = {
 /** The order rows are written in, so a referenced row exists before its dependents. */
 export const ORDER = [
   'elements', 'effects', 'manufacturers', 'classes', 'skill_kinds', 'families', 'ranks', 'playthroughs', 'characters', 'skill_trees', 'action_skills', 'skills', 'card_stats', 'item_types', 'item_subtypes',
-  'enemies', 'locations', 'missions', 'mission_enemies',
+  'enemies', 'enemy_images', 'locations', 'missions', 'mission_enemies',
   'items', 'item_images', 'item_manufacturers', 'item_rarities', 'item_elements', 'item_references', 'item_rolls', 'item_stat_ranges',
   'item_skills', 'item_abilities', 'item_flavours', 'prefixes', 'aliases', 'item_tags', 'keywords',
   'parts', 'part_modifiers', 'item_part_slots', 'item_parts',

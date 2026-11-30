@@ -85,7 +85,7 @@ export function rowOp(table: string, label: string, values: Record<string, Value
 }
 
 /** A link row, such as a brand on an item: inserted when absent, left when present. */
-async function linkOps(table: string, label: string, wanted: Record<string, Value>[], scope: Record<string, Value>, factChanges = new Set<string>()): Promise<RowOp[]> {
+export async function linkOps(table: string, label: string, wanted: Record<string, Value>[], scope: Record<string, Value>, factChanges = new Set<string>()): Promise<RowOp[]> {
   const map = TABLES[table]!
   const have = await rows(table, scope)
   const byKey = new Map(have.map((r) => [keyOf(pick(r, map.columns)!, map.key), r]))
@@ -255,7 +255,7 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
 export async function planDraft(draft: Draft, ctx: ItemContext, maxChunk = 99): Promise<Plan> {
   if (draft.kind === 'item') return planItem(draft, ctx, maxChunk)
   const { planOther } = await import('./plan-other.ts')
-  return planOther(draft, maxChunk)
+  return planOther(draft, maxChunk, ctx)
 }
 
 /** Every table and column the plan writes must be in db/schema.sql. */

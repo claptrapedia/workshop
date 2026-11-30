@@ -197,3 +197,10 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - Export (and the automatic update migration) converts each card with sharp, WebP quality 90, alpha lossless, into `site/public/img/<path>.webp` (`migrate/site-images.ts`). A source that is already WebP is copied byte for byte. Unchanged bytes are left alone. No PNG reaches the site.
 - On the 257 cards: 101 MB as PNG, about 11 MB as WebP.
 - The workshop's `/img/` route serves a `.webp` catalogue path from the PNG it came from, so the Preview still shows it.
+
+## Enemy card images
+
+- `enemy_images` (enemy_id, game_id, kind, path) works like `item_images`: chunk 9, written right after `enemies`.
+- An enemy matches `borderlands/enemies/<family>/<slug>.png`, the family slugged from the extract (`Bandits` is `bandits`, `CrabWorms` is `crabworms`). No family, no match: the family folder is never dropped. The operator can point the row at another file with Change image, as for an item.
+- The plan writes the `card` row only when the row has a file, with the site path (`…/bone-head.webp`). Export and the automatic update convert it to WebP in `site/public/img` like an item card.
+- Enemies show their card in the Library, on their page, and in Without an image.
