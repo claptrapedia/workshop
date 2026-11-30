@@ -35,18 +35,18 @@ describe('chunk 7 · one weapon card', () => {
   test("Hellfire's roll is the card's level, damage, accuracy, fire rate and magazine, and the part spread is item_stat_ranges", async () => {
     const draft = item({
       elements: [{ element_id: 'incendiary', multiplier_min: 4, multiplier_max: 4 }],
-      roll: roll({ damage: 359, accuracy: 93.5, fire_rate: 12.5, magazine: 55, element_id: 'incendiary', multiplier: 4, projectiles: 1 }),
+      roll: roll({ damage: 359, accuracy: 93.5, fire_rate: 12.5, magazine: 55, element_id: 'incendiary', multiplier: 4, projectiles: null }),
       stat_ranges: [{ card_stat_id: 'accuracy', value_min: 78.7, value_max: 93.5 }, { card_stat_id: 'fire-rate', value_min: 2.5, value_max: 12.5 }, { card_stat_id: 'magazine', value_min: 18, value_max: 55 }],
     })
     const p = await plan.planItem(draft, ctx)
     const r = p.ops.find((o) => o.table === 'item_rolls')!.values
     assert.deepEqual([r.level, r.damage, r.accuracy, r.fire_rate, r.magazine, r.element_id], [48, 359, 93.5, 12.5, 55, 'incendiary'])
-    assert.equal(r.multiplier, null, 'multiplier is null when the element spread is fixed')
-    assert.equal(r.projectiles, null, 'projectiles is null without a projectile spread')
+    assert.equal(r.multiplier, 4, 'the x4 on the element icon is the multiplier, even with a fixed spread')
+    assert.equal(r.projectiles, null, 'no xN beside damage, no projectiles')
     assert.equal(p.ops.filter((o) => o.table === 'item_stat_ranges').length, 3)
   })
 
-  test('projectiles and multiplier are set only when the card picked a value inside a spread', async () => {
+  test('projectiles and multiplier are the values the card printed inside a spread too', async () => {
     const draft = item({
       projectile_min: 1, projectile_max: 3,
       elements: [{ element_id: 'shock', multiplier_min: 1, multiplier_max: 3 }],

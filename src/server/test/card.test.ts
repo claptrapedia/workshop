@@ -25,12 +25,12 @@ describe('the item card image', () => {
     assert.throws(() => validateReading({ damage: 10 }), /no level/)
   })
 
-  test('a weapon roll takes the card numbers; a fixed tech rating is not a picked multiplier', () => {
-    const fixed = rollFromCard(reading, 'weapon', [{ element_id: 'incendiary', multiplier_min: 4, multiplier_max: 4 }], false, ids)!
-    assert.deepEqual([fixed.level, fixed.damage, fixed.accuracy, fixed.fire_rate, fixed.magazine, fixed.element_id, fixed.multiplier], [69, 271, 89.2, 12.5, 36, 'incendiary', null])
-    const spread = rollFromCard(reading, 'weapon', [{ element_id: 'incendiary', multiplier_min: 1, multiplier_max: 4 }], false, ids)!
-    assert.equal(spread.multiplier, 4)
-    assert.equal(rollFromCard(reading, 'class-mod', [], false, ids), null)
+  test('a weapon roll takes every number the card prints, the element xN as the multiplier', () => {
+    const roll = rollFromCard(reading, 'weapon', ids)!
+    assert.deepEqual([roll.level, roll.damage, roll.accuracy, roll.fire_rate, roll.magazine, roll.element_id, roll.multiplier, roll.projectiles], [69, 271, 89.2, 12.5, 36, 'incendiary', 4, null])
+    assert.equal(rollFromCard({ ...reading, projectiles: 3 }, 'weapon', ids)!.projectiles, 3)
+    assert.equal(rollFromCard({ ...reading, element: null }, 'weapon', ids)!.multiplier, null, 'no element, no multiplier')
+    assert.equal(rollFromCard(reading, 'class-mod', ids), null)
   })
 
   test('an agent that must see an image gets it: Codex attaches it, Claude Code may only Read', () => {

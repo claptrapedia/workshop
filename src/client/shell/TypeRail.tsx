@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Box, Collapse } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Bomb, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircuitBoard, Factory, Flag, Gem, Map as MapIcon, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { KEYS, get } from '../api.ts'
-import { C, EASE, GROUP_HUE, MONO } from '../theme.ts'
+import { C, EASE, GROUP_HUE, MONO, STATUS, STATUS_LABEL } from '../theme.ts'
 import { Kicker, MonoButton, IconTile } from '../ui/kit.tsx'
 import type { GroupNode } from '../../shared/types.ts'
 
@@ -33,16 +33,55 @@ function Count({ node }: { node: GroupNode }) {
   )
 }
 
+/** The rows of a leaf group: one line each, coloured by status, linking to the item. */
+function ItemList({ items, hue, current, onPick }: { items: NonNullable<GroupNode['items']>; hue: string; current: string | null; onPick: (id: string) => void }) {
+  return (
+    <Box sx={{ ml: '13px', borderLeft: '1px solid rgba(35,41,52,0.5)', py: 0.25, pl: 0.75 }}>
+      {items.map((it) => {
+        const on = current === it.id
+        return (
+          <Box
+            key={it.id}
+            component="button"
+            title={`${it.name} · ${STATUS_LABEL[it.status] ?? it.status}`}
+            onClick={() => onPick(it.id)}
+            sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: 1, border: 0, borderRadius: '3.6px', px: 1, py: '5px', textAlign: 'left', cursor: 'pointer', bgcolor: on ? 'rgba(255,255,255,0.06)' : 'transparent', boxShadow: on ? `inset 2px 0 0 ${hue}` : 'none', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' }, '&:hover .item-label': { color: C.foreground } }}
+          >
+            <Box component="span" sx={{ width: 5, height: 5, flexShrink: 0, borderRadius: '50%', bgcolor: STATUS[it.status] ?? STATUS.not_started, opacity: it.status === 'not_started' ? 0.45 : 1 }} />
+            <Box component="span" className="item-label" sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: on ? C.foreground : 'rgba(159,171,188,0.85)' }}>{it.name}</Box>
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+function Chevron({ open, enabled }: { open: boolean; enabled: boolean }) {
+  return <ChevronRight size={14} color={C.mutedFg} style={{ flexShrink: 0, transition: 'transform .2s', transform: open && enabled ? 'rotate(90deg)' : 'none', opacity: enabled ? 1 : 0.35 }} />
+}
+
 export default function TypeRail() {
   const { data: groups = [] } = useQuery({ queryKey: KEYS.groups, queryFn: () => get<GroupNode[]>('/api/groups') })
-  const [open, setOpen] = useState<Record<string, boolean>>({ weapon: true })
+  const [open, setOpen] = useState<Record<string, boolean>>({})
   const navigate = useNavigate()
+  const location = useLocation()
   const [params] = useSearchParams()
-  const selected = params.get('group')
+  const selected = location.pathname === '/' ? params.get('group') : null
+  const current = location.pathname.startsWith('/items/') ? decodeURIComponent(location.pathname.slice('/items/'.length)) : null
   const total = groups.reduce((sum, g) => sum + g.total, 0)
   const anyOpen = Object.values(open).some(Boolean)
 
   const pick = (key: string) => navigate(`/?group=${encodeURIComponent(key)}`)
+  const pickItem = (id: string) => navigate(`/items/${encodeURIComponent(id)}`)
+  const toggle = (key: string) => setOpen((m) => ({ ...m, [key]: !m[key] }))
+  const expandAll = () => {
+    const all: Record<string, boolean> = {}
+    for (const g of groups) {
+      all[g.key] = true
+      for (const k of g.children) all[k.key] = true
+    }
+    setOpen(all)
+  }
 
   return (
     <Box component="aside" sx={{ display: { xs: 'none', lg: 'flex' }, height: '100%', width: 300, flexShrink: 0, flexDirection: 'column', borderRight: '1px solid rgba(35,41,52,0.6)', bgcolor: 'rgba(7,9,14,0.7)' }}>
@@ -51,7 +90,7 @@ export default function TypeRail() {
           <Kicker>Item types</Kicker>
           <Box className="tnum" sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.mutedFg }}>{total.toLocaleString('en-GB')} records</Box>
         </Box>
-        <MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => setOpen(anyOpen ? {} : Object.fromEntries(groups.map((g) => [g.key, true])))}>
+        <MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyOpen ? setOpen({}) : expandAll())}>
           {anyOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
           {anyOpen ? 'Collapse' : 'Expand'}
         </MonoButton>
@@ -62,13 +101,14 @@ export default function TypeRail() {
           const Icon = GROUP_ICON[node.group] ?? Swords
           const isOpen = !!open[node.key]
           const kids = node.children
+          const expandable = kids.length > 0 || (node.items?.length ?? 0) > 0
           return (
             <Box key={node.key} sx={{ mb: '2px' }}>
               <Box
                 component="button"
                 aria-expanded={isOpen}
                 onClick={() => {
-                  if (kids.length) setOpen((m) => ({ ...m, [node.key]: !m[node.key] }))
+                  if (expandable) toggle(node.key)
                   pick(node.key)
                 }}
                 sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: 1.25, border: 0, borderRadius: '3.6px', px: 1, py: 1, textAlign: 'left', cursor: 'pointer', bgcolor: isOpen || selected === node.key ? 'rgba(255,255,255,0.055)' : 'transparent', '&:hover': { bgcolor: 'rgba(255,255,255,0.035)' } }}
@@ -78,23 +118,42 @@ export default function TypeRail() {
                 </IconTile>
                 <Box component="span" sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15, fontWeight: 600, color: C.foreground }}>{node.label}</Box>
                 <Count node={node} />
-                <ChevronRight size={14} color={C.mutedFg} style={{ flexShrink: 0, transition: 'transform .2s', transform: isOpen && kids.length ? 'rotate(90deg)' : 'none', opacity: kids.length ? 1 : 0.35 }} />
+                <Chevron open={isOpen} enabled={expandable} />
               </Box>
-              <Collapse in={isOpen && kids.length > 0} timeout={240} easing={EASE}>
-                <Box sx={{ ml: '22px', borderLeft: '1px solid rgba(35,41,52,0.6)', py: 0.5, pl: 1 }}>
-                  {kids.map((kid) => (
-                    <Box
-                      key={kid.key}
-                      component="button"
-                      onClick={() => pick(kid.key)}
-                      sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: 1, border: 0, borderRadius: '3.6px', px: 1, py: 0.75, textAlign: 'left', cursor: 'pointer', bgcolor: selected === kid.key ? 'rgba(255,255,255,0.05)' : 'transparent', '&:hover': { bgcolor: 'rgba(255,255,255,0.05)' }, '&:hover .kid-label': { color: C.foreground } }}
-                    >
-                      <Box component="span" sx={{ width: 4, height: 4, flexShrink: 0, borderRadius: '50%', bgcolor: hue }} />
-                      <Box component="span" className="kid-label" sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: selected === kid.key ? C.foreground : C.mutedFg }}>{kid.label}</Box>
-                      <Count node={kid} />
-                    </Box>
-                  ))}
-                </Box>
+              <Collapse in={isOpen && expandable} timeout={240} easing={EASE} unmountOnExit>
+                {kids.length > 0 ? (
+                  <Box sx={{ ml: '22px', borderLeft: '1px solid rgba(35,41,52,0.6)', py: 0.5, pl: 1 }}>
+                    {kids.map((kid) => {
+                      const kidOpen = !!open[kid.key]
+                      const kidItems = kid.items ?? []
+                      return (
+                        <Box key={kid.key}>
+                          <Box
+                            component="button"
+                            aria-expanded={kidOpen}
+                            onClick={() => {
+                              if (kidItems.length) toggle(kid.key)
+                              pick(kid.key)
+                            }}
+                            sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: 1, border: 0, borderRadius: '3.6px', px: 1, py: 0.75, textAlign: 'left', cursor: 'pointer', bgcolor: selected === kid.key ? 'rgba(255,255,255,0.05)' : 'transparent', '&:hover': { bgcolor: 'rgba(255,255,255,0.05)' }, '&:hover .kid-label': { color: C.foreground } }}
+                          >
+                            <Box component="span" sx={{ width: 4, height: 4, flexShrink: 0, borderRadius: '50%', bgcolor: hue }} />
+                            <Box component="span" className="kid-label" sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: selected === kid.key || kidOpen ? C.foreground : C.mutedFg }}>{kid.label}</Box>
+                            <Count node={kid} />
+                            <Chevron open={kidOpen} enabled={kidItems.length > 0} />
+                          </Box>
+                          <Collapse in={kidOpen && kidItems.length > 0} timeout={200} easing={EASE} unmountOnExit>
+                            <ItemList items={kidItems} hue={hue} current={current} onPick={pickItem} />
+                          </Collapse>
+                        </Box>
+                      )
+                    })}
+                  </Box>
+                ) : (
+                  <Box sx={{ ml: '9px' }}>
+                    <ItemList items={node.items ?? []} hue={hue} current={current} onPick={pickItem} />
+                  </Box>
+                )}
               </Collapse>
             </Box>
           )

@@ -161,11 +161,9 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
       recharge_rate: isShield ? r.recharge_rate : null,
       recharge_delay: isShield ? r.recharge_delay : null,
       element_id: r.element_id,
-      projectiles: isWeapon && draft.projectile_min !== draft.projectile_max ? r.projectiles : null,
-      multiplier: null,
+      projectiles: isWeapon ? r.projectiles : null,
+      multiplier: r.element_id ? r.multiplier : null,
     }
-    const el = draft.elements.find((e) => e.element_id === r.element_id)
-    if (isWeapon && r.element_id && el && el.multiplier_min !== el.multiplier_max) values.multiplier = r.multiplier
     ops.push(...(await linkOps('item_rolls', label('item_rolls'), [values], base)))
   }
   if (on('item_stat_ranges')) {

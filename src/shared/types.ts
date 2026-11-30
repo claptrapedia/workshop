@@ -88,6 +88,8 @@ export type GroupNode = {
   done: number
   attention: number
   children: GroupNode[]
+  /** The rows of a leaf group, by name, for the side rail. */
+  items?: { id: string; name: string; status: string }[]
 }
 
 export type RawRecord = {

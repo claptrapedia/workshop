@@ -203,6 +203,16 @@ export function groupTree(rows = workingRows()): GroupNode[] {
   // A row the operator restored from a culled bucket still needs a place on the list.
   const other = rows.filter((r) => !WORKING_GROUPS.has(r.group))
   if (other.length) nodes.push({ ...base, key: 'other', label: 'Other', group: 'other', children: [], ...tally(other) })
+  // Every leaf group carries its rows, so the rail can list each one under it.
+  const inGroup = (key: string) =>
+    (key === 'other' ? other : rows.filter((r) => r.group === key || groupKey(r) === key))
+      .map((r) => ({ id: r.id, name: r.name, status: r.status }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  const fill = (n: GroupNode) => {
+    if (n.children.length) n.children.forEach(fill)
+    else n.items = inGroup(n.key)
+  }
+  nodes.forEach(fill)
   return nodes
 }
 

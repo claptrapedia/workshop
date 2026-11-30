@@ -158,3 +158,5 @@ There is no fixed number. The agent keeps every page about the entity (its own p
 - Item panes run Game data, References, Draft.
 - Prose never names a source (wiki, talk page, LootLemon, "players on…"); disputed or anecdotal facts are hedged in general terms. The shared STYLE carries the rule, so enemies, locations, missions and base rows follow it too.
 - The migrate test copies only the STRUC and base DATA migrations from the database checkout, so an item file the operator exported does not break the fixture.
+- Rolls keep the element xN as `multiplier` and the xN beside damage as `projectiles` whenever the card prints them, at the operator's request. This departs from the `item_rolls.multiplier` and `.projectiles` column comments in the database repo ("null when min and max are equal"); the CHECK constraints allow it. The comments should be updated there.
+- The side rail lists every row: type → subtype/character/family → item (and type → item for flat groups), collapsed by default, each level collapsible; items render only when their group is open.

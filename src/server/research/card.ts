@@ -71,10 +71,11 @@ export async function readCard(url: string, name: string, candidateId: string, e
 }
 
 /**
- * The roll a card reading gives. The element must be a published id. The multiplier and the
- * projectile count are kept only when the item rolls a spread, as the item_rolls rules say.
+ * The roll a card reading gives. The element must be a published id. The multiplier is the xN
+ * on the card's element icon and projectiles the xN beside damage, each kept whenever the card
+ * prints one (the operator's rule; the older column comment said only inside a spread).
  */
-export function rollFromCard(r: CardReading, typeId: string, elements: ItemDraft['elements'], projectileSpread: boolean, elementIds: Set<string>): ItemDraft['roll'] {
+export function rollFromCard(r: CardReading, typeId: string, elementIds: Set<string>): ItemDraft['roll'] {
   const roll = { ...emptyRoll() }
   roll.level = r.level === null ? null : Math.round(r.level)
   const element = r.element && elementIds.has(r.element) ? r.element : null
@@ -84,7 +85,7 @@ export function rollFromCard(r: CardReading, typeId: string, elements: ItemDraft
     roll.accuracy = r.accuracy
     roll.fire_rate = r.fire_rate
     roll.magazine = r.magazine === null ? null : Math.round(r.magazine)
-    if (projectileSpread && r.projectiles !== null) roll.projectiles = Math.round(r.projectiles)
+    if (r.projectiles !== null) roll.projectiles = Math.round(r.projectiles)
   } else if (typeId === 'shield') {
     roll.capacity = r.capacity === null ? null : Math.round(r.capacity)
     roll.recharge_rate = r.recharge_rate
@@ -92,7 +93,6 @@ export function rollFromCard(r: CardReading, typeId: string, elements: ItemDraft
   } else if (typeId === 'grenade-mod') {
     roll.damage = r.damage === null ? null : Math.round(r.damage)
   } else return null
-  const spread = elements.find((e) => e.element_id === element)
-  if (element && r.multiplier !== null && spread && spread.multiplier_min !== null && spread.multiplier_max !== null && spread.multiplier_min !== spread.multiplier_max) roll.multiplier = Math.round(r.multiplier)
+  if (element && r.multiplier !== null) roll.multiplier = Math.round(r.multiplier)
   return roll
 }
