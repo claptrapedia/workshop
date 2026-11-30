@@ -17,7 +17,7 @@ export type RunInfo = {
   label: string
   /** The run itself, such as Full run · every smg. */
   title: string
-  job: 'find' | 'full' | 'check'
+  job: 'find' | 'draft' | 'queue' | 'full' | 'check'
   done: number
   skipped: number
   left: number

@@ -131,7 +131,7 @@ describe('runs', () => {
   test('the run stops on a hard error: the selected CLI is missing', async () => {
     const saved = process.env.PATH
     process.env.PATH = '/usr/bin:/bin'
-    const r = runs.startRun('find', { kind: 'item', id: smgs[0]!.id })
+    const r = runs.startRun('find', { kind: 'item', id: smgs[0]!.id }, true)
     await finish()
     process.env.PATH = saved
     const row = one<{ state: string; error: string }>('SELECT state, error FROM runs WHERE id = ?', r.id)!
@@ -185,6 +185,54 @@ describe('runs', () => {
     const ids = JSON.parse(r.items) as string[]
     assert.ok(!ids.includes(smgs[0]!.id))
     runs.cancelRun()
+  })
+
+  test('the phases skip what is already done for that phase, and Redo does it again', async () => {
+    const items = (r: { items: string }) => JSON.parse(r.items) as string[]
+    // Find: every SMG was found by the first test.
+    let r = runs.startRun('find', { kind: 'subtype', itemType: 'weapon', subtype: 'smg' })
+    assert.equal(items(r).length, 0)
+    assert.equal(r.skipped, smgs.length)
+    await finish()
+    assert.ok(readActivity().some((l) => /finished: 0 done, \d+ skipped \(already found\)/.test(l.message)))
+    r = runs.startRun('find', { kind: 'subtype', itemType: 'weapon', subtype: 'smg' }, true)
+    assert.equal(items(r).length, smgs.length, 'Redo finds them all again')
+    runs.cancelRun()
+    await runs.stopAllRuns()
+
+    // Draft: a row with kept pages and no draft is written; then it is skipped; Redo writes it again.
+    const c = smgs[2]!
+    sql('DELETE FROM sources WHERE candidate_id = ?', c.id)
+    src.addSource(c.id, `https://www.lootlemon.com/weapon/${c.id.slice(-6)}-bl1`, 'operator', [])
+    stub.reply('facts.json', { item_type_id: 'weapon', subtype_id: 'smg', manufacturers: ['maliwan'], rarities: [], elements: [], flavours: [], prefixes: [], parts: [], drops: {}, behaviour: [], quirks: [], conflicts: [] })
+    stub.reply('prose.json', { summary: 'An SMG.', description: null, notes: null, changed: {}, flavours: [], prefixes: [], parts: [] })
+    r = runs.startRun('draft', { kind: 'item', id: c.id })
+    assert.deepEqual(items(r), [c.id])
+    await finish()
+    assert.equal(drafts.getDraft(c.id)?.data.summary, 'An SMG.')
+    assert.ok(fetches.includes(`https://www.lootlemon.com/weapon/${c.id.slice(-6)}-bl1`), 'a kept page not fetched yet is fetched first')
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: c.id })).length, 0, 'an existing draft is skipped')
+    await finish()
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: c.id }, true)).length, 1, 'Redo writes it again')
+    await finish()
+    sql('DELETE FROM sources WHERE candidate_id = ?', smgs[3]!.id)
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: smgs[3]!.id }, true)).length, 0, 'a row with no kept pages is skipped, even with Redo')
+    await finish()
+
+    // Queue: only approved drafts, once per revision. Approved drafts are never rewritten.
+    assert.equal(items(runs.startRun('queue', { kind: 'item', id: c.id })).length, 0, 'not approved: skipped')
+    await finish()
+    drafts.approveDraft(c.id)
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: c.id }, true)).length, 0, 'an approved draft is left, even with Redo')
+    await finish()
+    r = runs.startRun('queue', { kind: 'subtype', itemType: 'weapon', subtype: 'smg' })
+    assert.deepEqual(items(r), [c.id])
+    await finish()
+    assert.ok(one('SELECT 1 FROM queue WHERE candidate_id = ?', c.id))
+    assert.equal(items(runs.startRun('queue', { kind: 'item', id: c.id })).length, 0, 'already queued: skipped')
+    await finish()
+    sql('DELETE FROM queue')
+    drafts.unapproveDraft(c.id)
   })
 
   test('Check for updates skips an unchanged page without calling the agent, and marks a changed one for recapture', async () => {

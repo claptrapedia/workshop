@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePersisted } from '../persist.ts'
-import { Box, Button, InputBase, Switch } from '@mui/material'
+import { Box, Button, InputBase, Switch, Tooltip } from '@mui/material'
+import { PhaseGroup, PhaseToolbar, REDO, RedoHelp, redoTip, type Phase } from '../ui/phases.tsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ChevronRight, CornerDownRight, FileArchive, ImageOff, Pencil, Play, RefreshCw, RotateCcw, Search, Trash2, X, Check, Telescope } from 'lucide-react'
+import { CheckCircle2, ChevronRight, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -60,7 +61,7 @@ function RenameInline({ row, onDone }: { row: ListRow; onDone: () => void }) {
   )
 }
 
-function Row({ row, current, onDuplicate, onStart }: { row: ListRow; current: boolean; onDuplicate: (dup: ListRow['duplicates'][number]) => void; onStart: () => void }) {
+function Row({ row, current, onDuplicate, onPhase, redo }: { row: ListRow; current: boolean; onDuplicate: (dup: ListRow['duplicates'][number]) => void; onPhase: (job: Phase) => void; redo: boolean }) {
   const [renaming, setRenaming] = useState(false)
   const act = useAction()
   const meta = [row.extractName !== row.name ? `extract · ${row.extractName}` : null, row.slug, row.origin ? originLabel(row.origin) : null].filter(Boolean).join(' · ')
@@ -89,7 +90,7 @@ function Row({ row, current, onDuplicate, onStart }: { row: ListRow; current: bo
       </Box>
       {!renaming && (
         <Box className="row-actions" sx={{ display: 'flex', gap: 0.5, opacity: { xs: 1, md: 0.35 }, transition: 'opacity .15s' }}>
-          <MonoButton onClick={onStart} title="Walk from this row down through its group, skipping rows already done"><Play /> From here</MonoButton>
+          <PhaseGroup scope={row.name} redo={redo} onStart={onPhase} />
           <MonoButton onClick={() => setRenaming(true)} title="Rename this row"><Pencil /> Rename</MonoButton>
           <MonoButton hover={C.danger} title="Take this candidate out of the working set" onClick={() => void act(() => post(`/api/candidates/${encodeURIComponent(row.id)}/delete`, {}))}><Trash2 /> Delete</MonoButton>
         </Box>
@@ -102,7 +103,7 @@ function Row({ row, current, onDuplicate, onStart }: { row: ListRow; current: bo
 /** Find pages has finished: blue, the first step. */
 const FOUND = '#2E9BFF'
 
-function GroupHeader({ node, depth, open, onToggle, onStart, onRun, onFind }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onStart?: () => void; onRun?: () => void; onFind?: () => void }) {
+function GroupHeader({ node, depth, open, onToggle, onPhase, redo }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onPhase: (job: Phase) => void; redo: boolean }) {
   return (
     <Box id={`group-${node.key}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: '1px solid rgba(35,41,52,0.5)', px: 1.5, py: 1.25, pl: depth ? 3 : 1.5, bgcolor: depth === 0 ? 'rgba(255,255,255,0.025)' : 'transparent' }}>
       <Box component="button" onClick={onToggle} sx={{ display: 'flex', minWidth: 0, flex: 1, alignItems: 'center', gap: 1.25, border: 0, bgcolor: 'transparent', p: 0, textAlign: 'left', cursor: 'pointer' }}>
@@ -121,21 +122,7 @@ function GroupHeader({ node, depth, open, onToggle, onStart, onRun, onFind }: { 
           <Box component="span" sx={{ color: C.mutedFg }} title="Total">{node.total}</Box>
         </Box>
       </Box>
-      {onFind && (
-        <MonoButton onClick={onFind} title="Find pages for every row in this group, and stop">
-          <Telescope /> Find pages
-        </MonoButton>
-      )}
-      {onRun && (
-        <MonoButton onClick={onRun} title="Full run over every row in this group">
-          <Play /> Run
-        </MonoButton>
-      )}
-      {onStart && (
-        <MonoButton onClick={onStart} title="Walk from the first row of this group down, skipping rows already done">
-          <Play /> Start from here
-        </MonoButton>
-      )}
+      <PhaseGroup scope={`every row in ${node.label}`} redo={redo} onStart={onPhase} />
     </Box>
   )
 }
@@ -304,18 +291,22 @@ export default function Library() {
     }
   })
 
-  const [refetch, setRefetch] = usePersisted('refetch', false)
-  const toggleRefetch = () => setRefetch((v) => !v)
-  const start = (job: 'find' | 'full' | 'check', scope: Record<string, unknown>) => void act(() => post('/api/runs/start', { job, scope, refetch }))
+  // Redo: the phases do rows that are already done again. It switches itself off once a run starts.
+  const [redo, setRedo] = usePersisted('redo', false)
+  const start = (job: Phase | 'check', scope: Record<string, unknown>) =>
+    void act(async () => {
+      const out = await post('/api/runs/start', { job, scope, redo })
+      setRedo(false)
+      return out
+    })
   const scopeOf = (key: string): Record<string, unknown> => {
     const [top, sub] = key.split('/')
     if (!sub && ['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'].includes(top!)) return { kind: 'type', itemType: top }
     if (sub && sub !== '-' && ['weapon', 'shield', 'grenade-mod'].includes(top!)) return { kind: 'subtype', itemType: top, subtype: sub }
     return { kind: 'from', group: key, from: null }
   }
-  const startFrom = (key: string) => start('full', { kind: 'from', group: key, from: null })
 
-  const renderRows = (key: string) => (byGroup.get(key) ?? []).map((r) => <Row key={r.id} row={r} current={r.id === runCurrent || r.id === flash} onDuplicate={(dup) => reveal(dup.id, dup.group)} onStart={() => start('full', { kind: 'from', group: null, from: r.id })} />)
+  const renderRows = (key: string) => (byGroup.get(key) ?? []).map((r) => <Row key={r.id} row={r} current={r.id === runCurrent || r.id === flash} onDuplicate={(dup) => reveal(dup.id, dup.group)} redo={redo} onPhase={(job) => start(job, { kind: 'item', id: r.id })} />)
 
   const visibleTop = groups.filter((g) => !filtering || (byGroup.get(g.key)?.length ?? 0) > 0 || g.children.some((c) => (byGroup.get(c.key)?.length ?? 0) > 0))
 
@@ -334,13 +325,16 @@ export default function Library() {
         }
         actions={
           <>
-            <Button variant="outlined" startIcon={<Telescope />} onClick={() => start('find', { kind: 'all' })}>Find pages · everything</Button>
-            <Button variant="outlined" startIcon={<Play />} onClick={() => start('full', { kind: 'all' })}>Run everything</Button>
-            <Button variant="outlined" startIcon={<RefreshCw />} onClick={() => start('check', { kind: 'all' })}>Check for updates</Button>
-            <Box component="label" title="Off by default. On: a source whose change signal is unchanged is captured again." sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: 'pointer' }}>
-              <Switch size="small" checked={refetch} onChange={toggleRefetch} />
-              <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: refetch ? C.primary : C.mutedFg }}>Refetch</Box>
-            </Box>
+            <PhaseToolbar redo={redo} onStart={(job) => start(job, { kind: 'all' })} />
+            <Tooltip title="Checks every saved page for a change (a new wiki revision, a changed LootLemon page) and fetches the changed ones. With Redo on, it fetches unchanged pages again too." placement="bottom" enterDelay={350}>
+              <Button variant="outlined" startIcon={<RefreshCw />} onClick={() => start('check', { kind: 'all' })}>Check for updates</Button>
+            </Tooltip>
+            <Tooltip title={<RedoHelp />} placement="bottom-end" enterDelay={250} slotProps={redoTip}>
+              <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: 'pointer', '& .Mui-checked': { color: `${REDO} !important` }, '& .Mui-checked + .MuiSwitch-track': { bgcolor: `${REDO} !important` } }}>
+                <Switch size="small" checked={redo} onChange={() => setRedo((v) => !v)} />
+                <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: redo ? REDO : C.mutedFg }}>Redo</Box>
+              </Box>
+            </Tooltip>
           </>
         }
       />
@@ -380,7 +374,7 @@ export default function Library() {
           const isOpen = filtering ? open[node.key] !== false : !!open[node.key]
           return (
             <Box key={node.key} sx={{ borderBottom: '1px solid rgba(35,41,52,0.6)', bgcolor: selected === node.key ? 'rgba(0,240,255,0.06)' : undefined }}>
-              <GroupHeader node={node} depth={0} open={isOpen} onToggle={() => setOpen((m) => ({ ...m, [node.key]: !isOpen }))} onStart={() => startFrom(node.key)} onRun={() => start('full', scopeOf(node.key))} onFind={() => start('find', scopeOf(node.key))} />
+              <GroupHeader node={node} depth={0} open={isOpen} onToggle={() => setOpen((m) => ({ ...m, [node.key]: !isOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(node.key))} />
               {isOpen && node.children.length === 0 && renderRows(node.key)}
               {isOpen &&
                 node.children
@@ -389,7 +383,7 @@ export default function Library() {
                     const childOpen = filtering ? open[child.key] !== false : !!open[child.key]
                     return (
                       <Box key={child.key} sx={{ bgcolor: selected === child.key ? 'rgba(0,240,255,0.06)' : undefined }}>
-                        <GroupHeader node={child} depth={1} open={childOpen} onToggle={() => setOpen((m) => ({ ...m, [child.key]: !childOpen }))} onStart={() => startFrom(child.key)} onRun={() => start('full', scopeOf(child.key))} onFind={() => start('find', scopeOf(child.key))} />
+                        <GroupHeader node={child} depth={1} open={childOpen} onToggle={() => setOpen((m) => ({ ...m, [child.key]: !childOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(child.key))} />
                         {childOpen && <Box sx={{ pl: 1.5 }}>{renderRows(child.key)}</Box>}
                       </Box>
                     )

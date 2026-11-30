@@ -4,10 +4,10 @@ import { invalidate } from '../work.ts'
 
 export function runRoutes(router: Router): void {
   router.post('/api/runs/start', async (ctx) => {
-    const body = (await ctx.body()) as { job?: Job; scope?: Scope; refetch?: boolean }
-    const job = body.job === 'find' || body.job === 'check' ? body.job : 'full'
+    const body = (await ctx.body()) as { job?: Job; scope?: Scope; refetch?: boolean; redo?: boolean }
+    const job: Job = body.job && ['find', 'draft', 'queue', 'check'].includes(body.job) ? body.job : 'full'
     try {
-      const r = startRun(job, body.scope ?? { kind: 'all' }, body.refetch === true)
+      const r = startRun(job, body.scope ?? { kind: 'all' }, body.refetch === true || body.redo === true)
       invalidate('runs')
       return { id: r.id, label: r.label }
     } catch (error) {

@@ -171,3 +171,13 @@ LootLemon's enemy, boss and quest pages (`/loot-source/…`) and place pages (`/
 ## Remembered UI state
 
 `src/client/persist.ts` keeps UI state in this browser's localStorage under `workshop.`, so it survives refreshes and server restarts: the rail's open groups, the Library's open groups, search, status filter, "without an image" and "removed" toggles and Refetch, the Preview tree's filter and closed branches, the Catalogue's open tables, the Log's level and search, the work bar's Recent panel, "show rejected" on an item, and each draft section's show/hide (kept across items; until set, a section opens when it has data). The last page open is remembered too: when the app starts on a bare `/` (as `pnpm dev` opens it) it returns there. Reset app clears every `workshop.` key.
+
+## Phases: Find, Draft, Queue
+
+The Library's Find pages / Run / Start from here (and From here on a row, and Find pages · everything / Run everything at the top) are replaced by three phase buttons, run over the scope they sit on (everything, a group, one row), each with a tooltip:
+
+- **Find** (`job: 'find'`) skips rows in `finds` (the blue count).
+- **Draft** (`job: 'draft'`, `draftItem`) fetches kept pages not fetched yet, then writes. It finds no pages and no longer follows links on captured pages (Find pages already offers those links as candidates), so only vetted pages feed a draft. Skips rows with a draft, rows with no kept pages, and approved drafts.
+- **Queue** (`job: 'queue'`) adds approved drafts not already queued at their revision. Approval stays per item.
+
+**Redo** replaces Refetch: the phases do done rows again (Draft refetches every kept page), Check for updates refetches unchanged pages, and the toggle switches itself off once a run starts. Skipped rows are counted when the run starts, and the start and finish lines in the log say why they were skipped. `full` stays for the item page's Run and Catalogue's Write the long text.
