@@ -1,0 +1,39 @@
+{
+  "name": "claptrapedia-workshop",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "26.13.1"
+  },
+  "scripts": {
+    "dev": "node src/server/main.ts",
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@fontsource/archivo": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@mui/material": "^9.6.0",
+    "@tanstack/react-query": "^5.108.4",
+    "dbmate": "^2.38.2",
+    "fflate": "^0.8.3",
+    "lucide-react": "^1.83.0",
+    "node-html-parser": "^9.0.7",
+    "playwright": "1.65.1",
+    "postgres": "^4.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "7.0.2",
+    "vite": "^8.4.0"
+  }
+}

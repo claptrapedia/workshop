@@ -1,0 +1,164 @@
+# Build notes
+
+A running record of how the workshop was built, chunk by chunk: what each chunk does, how it was tested, and any judgement call or number that did not land exactly.
+
+## Running it
+
+```sh
+command pnpm install   # first time
+pnpm dev               # http://127.0.0.1:7914, opens the browser
+pnpm test              # the store and rule tests
+```
+
+The store lives in `.data/store` (git-ignored). The tests use the capture zip at `CLAPTRAPEDIA_TEST_EXTRACT_ZIP`, defaulting to the copy in the extractions checkout, as the file an operator would upload. The app itself never reads the extractions checkout.
+
+## Chunk 1 · Extract library
+
+- Upload splash, manifest check (extractor 0.3.2, format 1, status complete, created 2026-11-10, game BL1E, 9,924 identities, chunk checksums), unzip into the store.
+- Candidate rule, duplicate pass, folds, enemy pass and cull in `src/server/extract/` as pure functions over the scanned records. Results on this capture:
+  - 5,964 rows (5,894 asset paths + 70 maps), 203 weapons, 16 SMGs, 515 enemies, 230 missions, 91 in the location group, 49 shields, 11 grenade mods, 47 class mods, 96 artifacts. All as the spec says.
+  - Duplicate pass: 136 (92 with no object, 44 DLC copies). As the spec says.
+  - Working set: 1,037 — 164 weapons, 42 shields, 11 grenade mods, 46 class mods, 16 artifacts, 254 enemies, 4 characters, 77 locations, 226 missions, 69 maps, 114 skills, 14 manufacturers; Bandits 27. As the spec says.
+  - **Not exact:** the fold count is 172 (80 artifact levels + 92 copies), not 171 (80 + 91). One row is folded that the spec counts in a later pass. The final working set is the same 1,037 either way, so I left it.
+  - 107 enemy names point at more than one path, but one of those is the empty name; 106 real names, as the spec says.
+- The grenade subtype comes from the PartName only for the eight subtypes the spec lists. Transfusion therefore has no subtype from the extract; the draft (or a type correction) supplies it.
+- Working set, grouped list, search (display name, extract name, asset path), status filter, delete, restore, duplicate chips, type and character correction, manual rename (work bar), card images with **Refresh images** and the list of rows without a file.
+- Snapshot export and import (check, confirm, previous copy), **Clear generated work**, **Reset app** with `CONFIRM`.
+- One work bar for the whole app, the line under it, the recent toggle and the log screen over `activity.jsonl`.
+- The earlier build (deleted in `70d7586`) was used as a reference for the reverse-engineered duplicate, fold and cull heuristics, because those encode the counts the spec states. Everything else is new.
+
+## Chunk 2 · Agents
+
+- `src/server/agents/run.ts` shells out to `claude -p --output-format json --model claude-sonnet-5-5 --effort medium` and `codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium`, prompt on stdin, from an empty working folder under the store's temp directory. Web search is on only for finding pages (`--tools WebSearch,WebFetch` / `-c web_search=live`); prose calls have no tools.
+- The model that ran is read from Claude Code's `modelUsage` and from Codex's `model:` header line.
+- A failed call tries the other CLI once; a call with no output for five minutes is killed as hung and tries the other CLI once; both failing throws with every stdout and stderr in full. A rejected model name is logged with the models that CLI lists and a substitute (`sonnet`, or the next `sol` model in Codex's cache) is used. A missing selected CLI is a hard error.
+- **Settings → Agents** sends one short prompt to the header's agent and shows the reply and the model. Checked live on 2026-11-29: Claude Code answered with `claude-sonnet-5-5` in 4.0s, Codex with `gpt-6.2-sol` in 6.1s.
+- Tests use stub `claude` and `codex` scripts on PATH for success, failure, hang, rejected model and missing CLI.
+
+## Chunk 3 · One source
+
+- **Wiki proof** (`Sources` screen): MediaWiki parse API for `Hellfire_(Borderlands)`, no browser. Saved revision 541461 (2026-01-06T03:09:57Z) and `manufacturer = Maliwan` from the infobox wikitext.
+- **LootLemon proof**: Playwright, headless Chromium, rendered DOM of `https://www.lootlemon.com/weapon/hellfire-bl1`. Saved the 22 part names the render contained (Body_1 … Stock_5, Twisted, Thumper). A plain GET is recorded beside it for comparison and does not count.
+- **Fetch**: wiki URLs go through the parse API (redirects followed, a redirect to a section stores that section); everything else is rendered in Chromium. The cleaned DOM is converted to the stored text in `src/server/sources/text.ts`. A page that shows a check is a warning with the response the browser got, and Open stays the way through.
+- **Change signals**: wiki revision id and timestamp; for other pages ETag and Last-Modified plus a hash of the normalised facts (short labelled lines, numbers, list items, table rows; prose sentences are left out).
+- **Open** asks the server for a 30-minute ticket and hands the page to the extension. Without the extension the page simply opens in a new tab.
+- **Capture modal** shows the exact stored text with **Copy**, no editor.
+- **Extension**: `src/extension` is Borderlens Page Capture 1.3.0 copied and rebranded (names, message channels, meta tag, default port 7914, dark Claptrapedia colours). Install it unpacked from that folder; instructions are in its README and on the Sources screen.
+- Tests: text conversion, fact hashing, URL normalisation, one capture per URL, extension tickets. The two live proofs run with `WORKSHOP_LIVE=1 pnpm test` (they passed on 2026-11-29).
+
+## Chunk 4 · One weapon draft
+
+- **Find pages** (`src/server/research/find.ts`): the selected agent searches with web tools and returns JSON. Every address is checked before it is stored (the wiki API for wiki titles, a GET for the rest); an address that does not exist is dropped and logged. A URL the operator rejected for that candidate is never stored again; **Restore** puts it back. A URL already shared for a scope the item matches stays shared. Nothing found puts the item on **Needs attention**.
+- **Sources** on the item screen: Open, Fetch, Fetch all, Reject, Restore, Add by URL, and **Share with** (game, item type, subtype, character, element or manufacturer). Sharing moves the URL off the item onto that one scope and keeps the capture. The item lists the shared captures that match it, read-only, each naming its scope.
+- **Write draft** (`src/server/research/write.ts`) is two agent calls. The facts call (medium effort) gets the extract records, the item's own captures, the matching shared captures, the schema columns with their COMMENT text, the published ids from the catalogue database and the current published row; it returns facts only. The workshop keeps the facts inside the published vocabulary (an unknown id is dropped and listed under conflicts). The prose call (low effort, same agent) gets the decided facts, the column rules and the published sentences, and returns the sentences, which are stored trimmed and otherwise as returned.
+- A draft needs the item's own captured page; a shared capture does not stand in for it. `notes` stays empty when the evidence has no bug, quirk or exception. The prose call is told to use only the facts and evidence notes it was given: on the first live run it invented a song for Hellfire's red text, which this rule fixed.
+- **Review**: the draft panel (prose fields with the published value beside them when one exists, the decided facts, conflicts and unknowns, the enemies, locations and missions that source it) next to the game data and the sources. Edit, Save, Approve, Unapprove (returns to the approval-time text), and a draft by hand when the agent or a source is unavailable.
+- Live check on 2026-11-29: Find pages stored the wiki and LootLemon pages for Hellfire; the draft took about 45 seconds with Sonnet 5.5.
+
+## Chunk 5 · One migration
+
+- **SQL generator** (`src/server/sql/`): an explicit table and column mapping with the conflict targets from the database contract (`tables.ts`), a PostgreSQL literal encoder, and row operations planned against the current catalogue rows (`plan.ts`). A missing row is inserted with `ON CONFLICT … DO UPDATE` (or `DO NOTHING` for a pure link row). A present row is updated only in the columns the revision changes. A published `summary`, `description` or `notes` stays unless the agent (or the operator) marked that it records a fact the published sentence does not; a null is filled. A row missing from a revision is never a deletion.
+- The same renderer produces the per-item preview and the batch file, so the preview is exactly that entry's part. Statements are ordered so parents come first; the down section is the reverse (children before the item), deleting inserted rows and restoring updated columns. Same revisions, same bytes.
+- Before a test: every table and column is checked against `db/schema.sql`; a reference that is in neither the catalogue nor the batch, and two entries changing one row differently, are reported.
+- **Test migration** (`src/server/migrate/`): starts its own container `claptrapedia-workshop-test` from `claptrapedia-postgres:17.2` on `127.0.0.1:5433` with an anonymous volume, copies the checkout's migrations plus the candidate file into a temp folder, runs `dbmate migrate`, counts the rows it wrote, runs `dbmate rollback` to check the down section, then removes the container. The `claptrapedia` container on 5432 is never touched.
+- **Export** needs a passing test of the same selection, the same SQL bytes and the same migration history. It stays off while a `*_DATA_<name>.sql` file with the same name is in `db/migrations`, refuses a version clash, writes the tested bytes unchanged, copies each `item_images` file to `CLAPTRAPEDIA_SITE_DIR/public/img/<path>` when missing or different, marks the drafts exported and clears them from the queue. "Already applied" when the revisions change nothing.
+- **Apply locally** runs the checkout's `pnpm migrate` with `DATABASE_URL` set to the catalogue URL. Only the button runs it. I did not click it during the build, so your local catalogue database was not migrated.
+- Live check on 2026-11-29: Hellfire's revision built 189 statements, passed the test on 5433 in about 5 seconds (apply and rollback), and exported into a scratch copy of the database checkout and a scratch site folder. Your real `database` and `site` repos were not written.
+- The integration test (`migrate.test.ts`) does the same against temporary copies, including a failing statement (a two-line summary breaks the `catalogue.summary` domain) that is never exported. It skips if Docker, the image or port 5433 is unavailable.
+
+## Chunk 6 · Runs
+
+- `src/server/runs.ts`. A run is a job (**Find pages**, the full run, or **Check for updates**) over a scope: one item, **Start from here** (a row or a group, skipping rows already done), one subtype, one type, or everything. Runs are stored in SQLite, so the queue and the finished items survive a restart. One run at a time.
+- The full run, per item: find pages if it has none, capture each shared URL once in the run, capture its own pages (an already captured page with no recapture flag is skipped and the run says so; **Refetch** captures it again), then write the draft. An item whose evidence did not change keeps its draft. An approved revision is left alone. A first pass stays a draft. An exported item whose new capture changed the facts gets a tested update file (below).
+- **Pause** finishes the step in flight, then stops; **Resume** continues the same scope and job, including after a restart. A run that was going when the app stopped continues from the next unfinished item. A paused run stays paused. **Cancel** clears the remaining items; finished items, captures and drafts stay. Closing the tab does not stop a run.
+- A step that fails (both agents, a capture, nothing found) puts that item on **Needs attention** with the full output and the run takes the next item. A hard error (the selected CLI missing, the catalogue database down, a disk write failing) stops the run; the bar names the item, and the Log screen's Runs panel shows the full error.
+- The bar names what is happening now (`Finding pages for Thumper`, `Fetching the Hellfire Wiki page`, `Waiting on the agent: writing the Hellfire draft`), with the done, skipped and left counts and the run's name. **Current** clears the search and the filter and scrolls to that row.
+- **Check for updates** walks every saved URL once (each item's own pages, then each shared URL). Wiki: the revision id from the API, before downloading anything. Other pages: ETag or Last-Modified with a HEAD request; with neither, the rendered page's fact hash. Unchanged is skipped without calling the agent. Changed is marked for recapture. With Refetch on, the page is captured again and the fact check decides.
+- **A recapture whose facts changed** (from Fetch, the extension, or a Refetch): the agent rewrites the exported items that read that page, and `src/server/migrate/auto.ts` approves the revision, tests it on 5433 and writes `<timestamp>_DATA_bl1_<id>_update.sql` only if the test passes. A change that is only wording produces no file. Nothing is applied to 5432 and nothing is committed.
+- Live check on 2026-11-29: Find pages over the 14 SMGs ran unattended, paused and resumed, and continued after a server restart from the next item.
+
+## Chunks 7, 8 and 11 · One weapon card, the rest of the card, parts
+
+These tables come from the same item draft; the facts call returns them and `src/server/sql/plan.ts` writes them.
+
+- **Rolls** (`item_rolls`): the one card a page shows. A weapon needs level, damage, accuracy, fire rate and magazine; a shield capacity and recharge rate; a grenade mod damage, or the roll is dropped with a note. `projectiles` and `multiplier` are written only when the card picked a value inside a spread. A Borderlands 1 shield's recharge delay is always null. Class mods and artifacts have no roll.
+- **Stat ranges** (`item_stat_ranges`): accuracy, fire rate and magazine on a weapon. Never damage, capacity or recharge rate.
+- **Where the card comes from**: the wiki keeps Borderlands 1 example cards on the article's Talk page. Find pages checks the Talk page of each stored wiki article through the API and adds it when it holds card tables. Live, Hellfire came back with a level 22 card (damage 66, accuracy 78.7, fire rate 6.9, magazine 36). The agent took the first row, not the highest level it was asked for, and says which card under conflicts.
+- **Card text** (chunk 8): `item_skills` with the character, `item_abilities` in card order, one red `item_flavours` row with the quote as printed, `prefixes`, `aliases` (the extract name after a rename), `item_tags` only for a word that is not a keyword, and `keywords` only for a new word with exactly one target. A published keyword is never pointed at a second target.
+- **Parts** (chunk 11): the part id is the subtype plus the part name (`smg-body-2`), so the same body on a second SMG reuses the row, while Body_2 on a repeater is a different row. Modifier lines are stored as printed. `item_part_slots` and `item_parts` attach them. The slot must already be a published `part_slots` row; none is inserted.
+
+## Chunks 9 and 10 · One enemy, one place, one mission; one drop
+
+- `src/server/research/write-other.ts` drafts enemies, locations and missions with the same two calls. An enemy whose path has `Named` stays `named` until a page says `boss`. Family and rank must be published ids; anything else is left null and listed for review. A mission lists the named enemies it sends you to fight.
+- `src/server/sql/plan-other.ts` writes `enemies`, `locations`, `missions` and `mission_enemies`. Names are resolved (`resolve.ts`) to the approved draft or the published row of that name. A name that is neither is held back with a note, never invented.
+- **Drops**: a dedicated source is its own `drops` row (enemy, location or mission set, `pool_id` null). A world pool is a separate row with only `pool_id`. There is no chance column. Removing a source is an explicit entry in the draft's "drop sources to remove", written as a `DELETE` of that one row, with the down section putting it back. Other sources are untouched.
+
+## Chunk 12 · The long text
+
+- **Catalogue** screen: every row the base migration published, grouped by table, showing which still has a null `description` (and `card_line` on an element). On this catalogue that was 192 of 201 rows on 2026-11-29.
+- A base row opens on the same review screen as a candidate (Find pages, sources, captures, the draft, approve, queue). Character, skill and manufacturer candidates in the working set stand for their published row.
+- The agent writes only the description that is null (and a missing card line). A published summary, description or number is kept as it is. The statement updates only that column and carries the published values for the rest.
+- **Write the long text** runs the full job over every published row that still needs text.
+- Live check: Lilith's description was written from her wiki and LootLemon pages. The agent flagged a conflict between the wiki's six Sirens and the manual's thirteen rather than picking one.
+
+## End-to-end pass · 2026-11-29
+
+These ran live with Claude Code (Sonnet 5.5) against a scratch copy of the database checkout and a scratch site folder. Your `database` and `site` repos were not written, and your 5432 catalogue was only read.
+
+- **Full runs**, one item each: The Clipper, Healing Shield, Transfusion, Fireball, Shock (Lilith), Catalyst, Bone Head, Skag Gully, Bone Head's Theft, plus Hellfire and Lilith from earlier. Each took one to three minutes (Find pages, Fetch, facts, prose).
+- **What the live pass fixed**:
+  - Healing Shield found nothing. The agent's own fetches of Fandom get HTTP 402. Find pages now gives the agent the wiki's own search results (from the wiki API, which does answer the workshop) to choose from, and says a common item uses the Borderlands 1 overview page of its kind. It then picked `Shields/Borderlands`.
+  - The facts call wrote the subtype as `shield/healing`. The prompt now lists subtype ids per bucket, and that form is accepted.
+  - Fireball came back as General Knoxx DLC while the extract says base game. The extract's origin now always sets `dlc_id`, and a page that disagrees is listed under conflicts ("the extract wins until you accept the page").
+- **One batch** of all eleven approved revisions: 367 statements, no reference problems, passed on 5433 (366 inserts and one description update on Lilith, then a clean rollback), exported, and copied six card images to the scratch site (Hellfire's was already there and unchanged). Two drop sources were held back with a note because they are not catalogue rows yet (Nine-Toes for The Clipper, Shock Crystal Harvest for Shock). Bone Head's Theft wrote its `mission_enemies` row to Bone Head in the same batch, and The Clipper's drop at Skag Gully resolved to the location in the batch.
+
+## Things to know when you test
+
+- Start with `pnpm dev` and upload the zip. The store is `.data/` (git-ignored). Settings → Reset app takes you back to the splash.
+- Run the source proofs first (Sources screen). Install the extension from `src/extension` if you want **Open** to send selections back.
+- Settings → Agents → **Ask** checks the selected CLI. Switch the header to check the other.
+- A draft's **conflicts** list is where the agent says what it could not settle, and which example card it used for a roll. Read it before approving.
+- When a page names a source that is not a catalogue row yet (an enemy you have not exported), the drop is held back with a note in the SQL header rather than invented. Export that enemy, then requeue the item.
+- **Apply locally** runs `pnpm migrate` in your database checkout against 5432. I never clicked it.
+- Not done, by choice:
+  - Two fold totals differ from the spec while the end result matches (the fold count is 172, not 171; the working set is still 1,037).
+  - The agent sometimes picks the first example card rather than the highest level.
+  - A family or rank the agent names that is not published is left null for review, not added.
+
+## LootLemon tabs · 2026-11-29
+
+LootLemon item pages put About, Variants and Parts (and Changelog; Skills on a class mod) in Webflow tabs. All the panes are in the rendered DOM without clicking, and clicking each tab adds nothing, so Fetch captures every tab, the inactive ones included.
+
+What needed fixing was the opposite problem. The pages also contain fields Webflow hides because they don't apply to that item (`.w-condition-invisible`, `.w-dyn-bind-empty`). Hellfire's Variants read "variants … fixed parts … Splash Anoints possible none" in the capture, where the page shows "Elements: Fire" and "Weapon Parts: variants". Those hidden fields are now dropped, and so is a pane whose tab the page hides (such as Parts on The Clipper, a fixed-parts unique). Stat rows read as `Elements: Fire`, and parts read as `- Body_2: +10% Damage`, then one modifier per line. The extension's whole-page capture drops the same hidden fields.
+
+Checked live on Hellfire, The Clipper, Transfusion and Catalyst; a fixture test in `sources.test.ts` pins it.
+
+## General rules, not item lists · 2026-11-29
+
+- **Extract rules** (`src/server/extract/rules.ts`). What used to be lists of specific files is now general:
+  - **Wrong-gun titles.** A weapon title whose string another weapon title also uses, and whose file names something else, is renamed from its file. This fires on exactly The Plague, Executioner and Driver, and ignores misspelt files such as `vengence`.
+  - **Skill names.** A skill in one character's file whose shared string names another character takes its own character's name (the two adrenaline skills).
+  - **Reskins.** Any enemy file marked as a reskin (`cl…` or `friendly`/`frindly`), with the same display name and family as an unmarked enemy whose file contains the rest of its name, sits on that enemy. An unmarked pair with one name stays apart: MINAC and The Destroyer's head, and the Scorpio Turret rows.
+- **Still listed by hand**, because the files cannot say it: the spelling "The Plague"; the Lance Driver, whose string reads Lance Infantry; two unmarked copies (Poison Scythid, Bloodwing Return); and the spec's Knoxx bandit aliases and loyalty brands. The working set is still 1,037 with every group count. `rules.test.ts` checks the general rules on made-up rows.
+
+## How Find pages finds pages · 2026-11-29
+
+Nothing is guessed. The agent chooses from real addresses, plus its own web search:
+
+1. **LootLemon's sitemap** (read at most once a day): pages whose address contains every word of the name, Borderlands 1 (`-bl1`) only, best match first. A common item with no page (Healing Shield) has no match, which steers it to the overview route.
+2. **The wiki's own search** for the name, and the **subpages** of an article whose title is the name (such as `/Mechanics`), through the API.
+3. **Links on pages already captured** for the entity, one hop: a link that names the entity, or a subpage or the Talk page of its stored article. During a full run, after an item's pages are captured, the agent judges these (no web search) and the ones it keeps are captured too.
+
+There is no fixed number. The agent keeps every page about the entity (its own page on each site, the Talk page with cards, subpages, the overview for a common item) and leaves out pages that only mention it, lists, other games and look-alikes. Every address is still checked to exist, and rejected ones stay rejected. Live: Hellfire now finds four pages (LootLemon, the article, its Mechanics subpage, its Talk page). Gasher's full run found one more page through a link and captured it.
+
+## Item card rolls, prose voice, pane order (2026-11-30)
+
+- The roll comes from the LootLemon item card image (`img#item-card`). The capture saves it as PNG in `.data/store/cards/` (Chromium draws the AVIF; the agents cannot open AVIF). The agent reads it once per image (Claude Code opens it with Read only; Codex attaches it with `-i`); the reading is stored on the capture and re-read only when the image changes. Pages captured earlier get their card from the stored HTML on the next draft. The reading overrides the roll the facts step proposes; a disagreement with page text is listed in conflicts. The multiplier and projectile count are kept only when the item rolls a spread.
+- The References pane (renamed from Sources) shows each saved card and what was read off it.
+- Item panes run Game data, References, Draft.
+- Prose never names a source (wiki, talk page, LootLemon, "players on…"); disputed or anecdotal facts are hedged in general terms. The shared STYLE carries the rule, so enemies, locations, missions and base rows follow it too.
+- The migrate test copies only the STRUC and base DATA migrations from the database checkout, so an item file the operator exported does not break the fixture.
+- Rolls keep the element xN as `multiplier` and the xN beside damage as `projectiles` whenever the card prints them, at the operator's request. This departs from the `item_rolls.multiplier` and `.projectiles` column comments in the database repo ("null when min and max are equal"); the CHECK constraints allow it. The comments should be updated there.
+- The side rail lists every row: type → subtype/character/family → item (and type → item for flat groups), collapsed by default, each level collapsible; items render only when their group is open.
+- Find pages describes every wiki candidate to the agent (infobox type, model, rarity, part, and the first lines), from one batched API call, because Fandom refuses the agent's own fetches. It also checks the exact titles `Name` and `Name (Borderlands)`. A page whose infobox `part` is the row's own game part (the last segment of its asset path, such as Title_Firerate1_Havoc) is marked MATCH and stored even if the agent leaves it out. The prompt explains that a common gun is named by its title (Havoc) and that the wiki page for that title is its own page.
+- Preview (top nav): a read-only look at every item in the catalogue database on 5432. Items listed by type → subtype/character → item; each item shows its overview prose and facts, card roll, stat ranges, brands/tiers/elements, card lines, flavour text, prefixes, parts by slot with modifiers, skill points, drops, search words and references, with a sticky bar to jump between sections. "Every table" lists every row of every catalogue table with an item_id (found from information_schema, so new tables appear) plus the item's part_modifiers. SELECT only. Apply locally refreshes it.
