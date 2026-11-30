@@ -21,6 +21,8 @@ export type PageCandidate = {
   note?: string
   /** Set when the page itself identifies this entity, such as a wiki infobox naming its part. Kept without the agent. */
   match?: string
+  /** A LootLemon address that does not say which game it is for (enemy and location pages); its title is checked before it is offered. */
+  checkGame?: boolean
 }
 
 const SITEMAP = 'https://www.lootlemon.com/sitemap.xml'
@@ -58,25 +60,71 @@ function words(text: string): string[] {
 export function matchLootlemon(row: Pick<Row, 'name' | 'characterId' | 'group'>, urls: string[]): PageCandidate[] {
   const name = words(row.name)
   if (!name.length) return []
-  const scored: { url: string; score: number }[] = []
+  const scored: { url: string; score: number; checkGame: boolean }[] = []
   for (const url of urls) {
     const path = new URL(url).pathname.split('/').filter(Boolean)
     const last = path[path.length - 1] ?? ''
     const bl1 = last.endsWith('-bl1')
     const parts = last.replace(/-bl1$/, '').split('-')
     if (!name.every((w) => parts.includes(w))) continue
-    // Pages for another game are left out; LootLemon marks Borderlands 1 pages with -bl1.
-    if (!bl1 && path[0] !== 'class' && path[0] !== 'manufacturer') continue
+    // Pages for another game are left out; LootLemon marks Borderlands 1 item pages with -bl1.
+    // Enemy, mission and location pages (loot-source, location) carry no game in the address,
+    // so they are kept here and their page title is checked before the agent sees them.
+    const shared = path[0] === 'loot-source' || path[0] === 'location'
+    if (!bl1 && !shared && path[0] !== 'class' && path[0] !== 'manufacturer') continue
     let score = 50
     if (parts.join('-') === name.join('-')) score += 40
     if (row.characterId && parts.includes(row.characterId)) score += 20
     score -= parts.length - name.length
-    scored.push({ url, score })
+    scored.push({ url, score, checkGame: shared && !bl1 })
   }
   return scored
     .sort((a, b) => b.score - a.score)
     .slice(0, 6)
-    .map((s) => ({ url: normaliseUrl(s.url), title: new URL(s.url).pathname, from: 'lootlemon sitemap' as const }))
+    .map((s) => ({ url: normaliseUrl(s.url), title: new URL(s.url).pathname, from: 'lootlemon sitemap' as const, ...(s.checkGame ? { checkGame: true } : {}) }))
+}
+
+/** The game a LootLemon page title names, such as "Bone Head • BL1 – Unique Enemy | Lootlemon". */
+export function lootlemonTitleGame(title: string): string | null {
+  return title.match(/•\s*(BL\d|TPS|TTW|[A-Z]{2,4})\b/)?.[1] ?? null
+}
+
+/** A LootLemon page's title, fetched once and kept: a page's game does not change. */
+export async function lootlemonTitle(url: string): Promise<string | null> {
+  const key = `lootlemon_title:${url}`
+  const stored = metaGet(key)
+  if (stored) return stored
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) ClaptrapediaWorkshop' } })
+    if (!res.ok) return null
+    const title = (await res.text()).match(/<title>([^<]*)<\/title>/i)?.[1]?.trim() ?? null
+    if (title) metaSet(key, title)
+    return title
+  } catch {
+    return null
+  }
+}
+
+let titleOf: (url: string) => Promise<string | null> = lootlemonTitle
+/** Tests replace the LootLemon title lookup so they do not touch the network. */
+export function setLootlemonTitle(fn: typeof titleOf): void {
+  titleOf = fn
+}
+
+/** Enemy and location pages are shared across games on LootLemon: keep the Borderlands 1 ones, say so, drop the rest. */
+export async function checkLootlemonGames(candidates: PageCandidate[]): Promise<PageCandidate[]> {
+  const checked = await Promise.all(
+    candidates.map(async (c) => {
+      if (!c.checkGame) return c
+      const title = await titleOf(c.url)
+      const { checkGame: _, ...rest } = c
+      if (!title) return { ...rest, note: 'the address does not say which game; check the page is Borderlands 1' }
+      const game = lootlemonTitleGame(title)
+      if (game && game !== 'BL1') return null
+      return { ...rest, title, note: `page title: ${title.replace(/\s*\|\s*Lootlemon$/i, '')}` }
+    }),
+  )
+  return checked.filter((c): c is PageCandidate => !!c)
 }
 
 /** The game part a row stands for: the last segment of its asset path, such as Title_Firerate1_Havoc. */
@@ -158,7 +206,7 @@ export function linkCandidates(id: string, row: Pick<Row, 'name'>): PageCandidat
 /** Every candidate for one entity, deduplicated, rejected ones left out. */
 export async function pageCandidates(id: string, row: Row): Promise<PageCandidate[]> {
   const rejected = new Set(sourceRows(id).filter((s) => s.state === 'rejected').map((s) => s.url))
-  const all = [...matchLootlemon(row, await lootlemonUrls()), ...(await wikiCandidates(row)), ...linkCandidates(id, row)]
+  const all = [...(await checkLootlemonGames(matchLootlemon(row, await lootlemonUrls()))), ...(await wikiCandidates(row)), ...linkCandidates(id, row)]
   const seen = new Set<string>()
   return all.filter((c) => {
     if (rejected.has(c.url) || seen.has(c.url)) return false

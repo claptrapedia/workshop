@@ -47,6 +47,32 @@ describe('where Find pages gets its addresses', () => {
     assert.deepEqual(idx.matchLootlemon({ name: 'Healing Shield', characterId: null, group: 'shield' }, SITEMAP), [], 'a common item with no page gives no match')
   })
 
+  test('enemy and location pages carry no game in the address: kept, then checked by their title', async () => {
+    const urls = [
+      'https://www.lootlemon.com/loot-source/bone-head',
+      'https://www.lootlemon.com/loot-source/bone-head-3',
+      'https://www.lootlemon.com/loot-source/bonehead-2-0',
+      'https://www.lootlemon.com/weapon/bone-head-bl2',
+    ]
+    const hits = idx.matchLootlemon({ name: 'Bone Head', characterId: null, group: 'enemy' }, urls)
+    assert.deepEqual(hits.map((h) => h.url), ['https://www.lootlemon.com/loot-source/bone-head', 'https://www.lootlemon.com/loot-source/bone-head-3'])
+    assert.ok(hits.every((h) => h.checkGame))
+    assert.equal(idx.lootlemonTitleGame('Bone Head • BL1 – Unique Enemy | Lootlemon'), 'BL1')
+    assert.equal(idx.lootlemonTitleGame('Bone Head 3.0 • BL2 – Mini-Boss | Lootlemon'), 'BL2')
+    const titles: Record<string, string> = {
+      'https://www.lootlemon.com/loot-source/bone-head': 'Bone Head • BL1 – Unique Enemy | Lootlemon',
+      'https://www.lootlemon.com/loot-source/bone-head-3': 'Bone Head 3.0 • BL2 – Mini-Boss | Lootlemon',
+    }
+    idx.setLootlemonTitle(async (u) => titles[u] ?? null)
+    const kept = await idx.checkLootlemonGames(hits)
+    assert.equal(kept.length, 1, 'the Borderlands 2 page is dropped')
+    assert.equal(kept[0]!.url, 'https://www.lootlemon.com/loot-source/bone-head')
+    assert.equal(kept[0]!.note, 'page title: Bone Head • BL1 – Unique Enemy')
+    assert.equal(kept[0]!.checkGame, undefined)
+    idx.setLootlemonTitle(async () => null)
+    assert.match((await idx.checkLootlemonGames(hits))[0]!.note!, /check the page is Borderlands 1/, 'an unreadable title is still offered, with a warning')
+  })
+
   test('links on a captured page that name the entity or are subpages of its article are offered; the rest are not', () => {
     const article = 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)'
     src.addSource(hellfire, article, 'operator', [])
