@@ -62,11 +62,13 @@ Rules:
 ${row.group === 'base' || row.group === 'manufacturer' || row.group === 'character' || row.group === 'skill' ? '- This entry is itself a shared thing (a class, an element, a manufacturer, a skill and so on), so its own page is the page about that thing.' : '- Do not return an element, manufacturer or general mechanics page here. Those are shared pages and are handled separately.'}
 - For an item, the wiki often keeps example item cards (level, damage, accuracy, fire rate, magazine, capacity) on the article's Talk page. When the article says examples are on the talk page, or the talk page holds item cards, include that Talk page as well.
 - Keep every page that is about this entity: its own page on each site, a Talk page with its example cards, a Mechanics or other subpage of its article, and for a common item the overview of its kind plus one example. There is no fixed number; some entities have one page and some have five.
+- A common (non-unique) weapon or item is often named by the title or prefix the game gives a whole group of them: Havoc is the title of fire-rate support machine guns. The wiki usually has a page for that title as a weapon line, and that page is this entity's own page; keep it alongside any overview page of the titles. Check LootLemon as well, though it rarely has a page for a common item.
+- A candidate marked MATCH identifies this exact entity (for example its infobox names this entity's game part). Keep it.
 - Leave out a page that only mentions the entity in passing, a list of many things, a page for another game, and a page about something else with a similar name.
 - LootLemon does not cover enemies, places or missions, so for those the wiki is usually the only source.
 ${rejected.length ? `- The operator rejected these for this entity. Do not return them:\n${rejected.map((u) => `  - ${u}`).join('\n')}\n` : ''}${existing.length ? `- Already stored (you may return them again):\n${existing.map((u) => `  - ${u}`).join('\n')}\n` : ''}
 - Fandom often refuses automated page fetches (HTTP 402 or 403). That does not mean the page is missing: return a wiki address you saw in search results or in the list below, and the workshop checks it through the wiki's API.
-${candidates.length ? `\nCANDIDATE PAGES (every address here exists: from LootLemon's sitemap, the wiki's own search and page index, or a link on a page already captured for this entity). Choose the ones about this entity; you may add others you find by searching.\n${candidates.map((c) => `- ${c.url} · ${c.from}${c.note ? ` · ${c.note}` : ''}`).join('\n')}\n` : ''}
+${candidates.length ? `\nCANDIDATE PAGES (every address here exists: from LootLemon's sitemap, the wiki's own search and page index, or a link on a page already captured for this entity). Choose the ones about this entity; you may add others you find by searching.\n${candidates.map((c) => `- ${c.url} · ${c.from}${c.match ? ` · MATCH: ${c.match}` : ''}${c.note ? ` · ${c.note}` : ''}`).join('\n')}\n` : ''}
 Reply with JSON only, no prose around it:
 {"pages": [{"url": "https://...", "why": "one short line"}], "none_reason": "only when pages is empty: why nothing was found"}`
 }
@@ -138,6 +140,12 @@ export async function findPages(id: string): Promise<FindResult> {
     if (added === 'added' || added === 'exists') out.stored.push(url)
     else if (added === 'rejected') out.rejected.push(url)
     else if (added === 'shared') out.shared.push(url)
+  }
+  // A page that names this entity's own game part is its page, whatever the agent judged.
+  for (const c of candidates) {
+    if (!c.match || rejected.includes(c.url) || out.stored.includes(c.url)) continue
+    const added = addSource(id, c.url, 'agent', scopes, `Matched: ${c.match}.`)
+    if (added === 'added' || added === 'exists') out.stored.push(c.url)
   }
   // The wiki keeps an item's example cards on the article's Talk page. When it has them, that page belongs to the item too.
   if (['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'].includes(row.group)) {

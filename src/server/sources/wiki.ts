@@ -164,3 +164,55 @@ export async function wikiSubpages(title: string): Promise<{ title: string; url:
     return []
   }
 }
+
+export type WikiPreview = { title: string; infobox: Record<string, string>; lead: string; parts: string[] }
+
+/** Plain text of a wikitext fragment: templates, files and markup dropped, links reduced to their text. */
+function plainWikitext(text: string): string {
+  let out = text
+  for (let i = 0; i < 5 && /\{\{[^{}]*\}\}/.test(out); i++) out = out.replace(/\{\{[^{}]*\}\}/g, '')
+  return out
+    .replace(/\[\[(?:File|Image):[^\]]*\]\]/gi, '')
+    .replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1')
+    .replace(/\[\[([^\]]*)\]\]/g, '$1')
+    .replace(/'{2,}/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[ \t]+/g, ' ')
+}
+
+/**
+ * What each title is, from one batched API call: its infobox, the part names the infobox gives,
+ * and the first paragraph. Missing titles are left out; a redirect is reported under the title
+ * it lands on. The agent sees this because Fandom often refuses to let it open the page.
+ */
+export async function wikiPreviews(titles: string[]): Promise<Map<string, WikiPreview>> {
+  const out = new Map<string, WikiPreview>()
+  const unique = [...new Set(titles)]
+  for (let i = 0; i < unique.length; i += 50) {
+    try {
+      const data = await api<{ query: { pages: { title: string; missing?: boolean; revisions?: { slots: { main: { content: string } } }[] }[] } }>({
+        action: 'query',
+        prop: 'revisions',
+        rvprop: 'content',
+        rvslots: 'main',
+        redirects: '1',
+        titles: unique.slice(i, i + 50).join('|'),
+      })
+      for (const p of data.query.pages) {
+        const text = p.revisions?.[0]?.slots.main.content
+        if (p.missing || text === undefined) continue
+        const box = infobox(text)
+        const parts = Object.entries(box)
+          .filter(([k]) => /^part\d*$/i.test(k))
+          .flatMap(([, v]) => v.split(/[,;<\n]|br\s*\/?>/))
+          .map((v) => v.replace(/[^\w]/g, ''))
+          .filter(Boolean)
+        const lead = plainWikitext(text).replace(/^=+[^=\n]*=+\s*$/gm, '').split(/\n\s*\n|\n==/).map((s) => s.trim()).find((s) => s.length > 40 && !s.startsWith('|')) ?? ''
+        out.set(p.title, { title: p.title, infobox: box, lead: lead.replace(/\s*\n\s*/g, ' ').slice(0, 300), parts })
+      }
+    } catch {
+      /* the search results still stand without previews */
+    }
+  }
+  return out
+}

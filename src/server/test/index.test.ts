@@ -77,4 +77,29 @@ describe('where Find pages gets its addresses', () => {
     const added = await find.findLinkedPages(hellfire)
     assert.deepEqual(added, ['https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)/Mechanics'])
   })
+
+  test("a wiki page whose infobox gives the row's own game part is described to the agent and marked a match", () => {
+    const havoc = lib.listRows({ q: 'havoc' }).find((r) => r.pathOriginal.toLowerCase().includes('machinegun'))!
+    assert.equal(idx.assetPart(havoc), 'Title_Firerate1_Havoc')
+    const note = idx.previewNote({ title: 'Havoc', infobox: { type: 'Support Machine Gun', model: 'Havoc', rarity: 'Common' }, parts: ['Title_Firerate1_Havoc'], lead: 'The Havoc is the title of a group of Support Machine Guns.' })
+    assert.match(note, /type Support Machine Gun · model Havoc · rarity Common · part Title_Firerate1_Havoc · The Havoc is the title/)
+    const prompt = find.findPrompt(havoc, [], [], [{ url: 'https://borderlands.fandom.com/wiki/Havoc', title: 'Havoc', from: 'wiki title', match: 'the wiki infobox gives this item part' }])
+    assert.match(prompt, /wiki\/Havoc · wiki title · MATCH: /)
+    assert.match(prompt, /common \(non-unique\) weapon/)
+  })
+
+  test('a matched page is stored even when the agent leaves it out', async () => {
+    const havoc = lib.listRows({ q: 'havoc' }).find((r) => r.pathOriginal.toLowerCase().includes('machinegun'))!
+    find.setCandidateSource(async () => [
+      { url: 'https://borderlands.fandom.com/wiki/Havoc', title: 'Havoc', from: 'wiki search', match: 'the wiki infobox gives this item part, Title_Firerate1_Havoc' },
+      { url: 'https://borderlands.fandom.com/wiki/Massacre', title: 'Massacre', from: 'wiki search' },
+    ])
+    find.setPageCheck(async () => ({ ok: true, why: 'stub' }))
+    find.setTalkCheck(async () => null)
+    stub.reply('find.json', { pages: [{ url: 'https://borderlands.fandom.com/wiki/Machine_Gun_(Title)', why: 'overview of the titles' }] })
+    const out = await find.findPages(havoc.id)
+    assert.ok(out.stored.includes('https://borderlands.fandom.com/wiki/Havoc'))
+    assert.ok(out.stored.includes('https://borderlands.fandom.com/wiki/Machine_Gun_(Title)'))
+    assert.ok(!out.stored.includes('https://borderlands.fandom.com/wiki/Massacre'), 'an unmatched candidate still needs the agent')
+  })
 })

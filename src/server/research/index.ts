@@ -2,7 +2,7 @@ import { parse } from 'node-html-parser'
 import { metaGet, metaSet } from '../store/db.ts'
 import { capturesFor } from '../sources/captures.ts'
 import { normaliseUrl } from '../sources/captures.ts'
-import { WIKI_HOST, wikiSearch, wikiSubpages, wikiTitle } from '../sources/wiki.ts'
+import { WIKI_HOST, wikiPreviews, wikiSearch, wikiSubpages, wikiTitle, wikiUrl, type WikiPreview } from '../sources/wiki.ts'
 import { activeUrls, sourceRows } from './sources.ts'
 import { one } from '../store/db.ts'
 import { slugify } from '../../shared/vocab.ts'
@@ -14,7 +14,14 @@ import type { Row } from '../library.ts'
  * page already captured for this entity. The agent then decides which are about the entity.
  */
 
-export type PageCandidate = { url: string; title: string; from: 'lootlemon sitemap' | 'wiki search' | 'wiki subpage' | 'link on a captured page'; note?: string }
+export type PageCandidate = {
+  url: string
+  title: string
+  from: 'lootlemon sitemap' | 'wiki search' | 'wiki title' | 'wiki subpage' | 'link on a captured page'
+  note?: string
+  /** Set when the page itself identifies this entity, such as a wiki infobox naming its part. Kept without the agent. */
+  match?: string
+}
 
 const SITEMAP = 'https://www.lootlemon.com/sitemap.xml'
 const DAY = 24 * 60 * 60 * 1000
@@ -72,14 +79,43 @@ export function matchLootlemon(row: Pick<Row, 'name' | 'characterId' | 'group'>,
     .map((s) => ({ url: normaliseUrl(s.url), title: new URL(s.url).pathname, from: 'lootlemon sitemap' as const }))
 }
 
-/** The wiki's own search for the name, and the subpages of an article whose title is the name. */
-export async function wikiCandidates(row: Pick<Row, 'name'>): Promise<PageCandidate[]> {
+/** The game part a row stands for: the last segment of its asset path, such as Title_Firerate1_Havoc. */
+export function assetPart(row: Pick<Row, 'pathOriginal'>): string {
+  return (row.pathOriginal.split('.').pop() ?? '').replace(/[^\w]/g, '')
+}
+
+/** One line on what a wiki page is, for the agent: its infobox type, model, rarity and part, and its first sentence or two. */
+export function previewNote(p: WikiPreview): string {
+  const box = ['type', 'model', 'rarity', 'manufacturer1', 'manufacturer', 'game'].map((k) => (p.infobox[k] ? `${k.replace(/1$/, '')} ${p.infobox[k]}` : '')).filter(Boolean)
+  if (p.parts.length) box.push(`part ${p.parts.join(', ')}`)
+  return [box.length ? `infobox: ${box.join(' · ')}` : '', p.lead].filter(Boolean).join(' · ')
+}
+
+/**
+ * The wiki's own search for the name, the article whose title is the name, and the subpages of
+ * that article. Each page comes with what it is (infobox and first lines). A page whose infobox
+ * names this row's part is marked as a match.
+ */
+export async function wikiCandidates(row: Pick<Row, 'name' | 'pathOriginal'>): Promise<PageCandidate[]> {
   const hits = await wikiSearch(row.name, 10)
-  const out: PageCandidate[] = hits.map((h) => ({ url: h.url, title: h.title, from: 'wiki search' as const, note: h.snippet }))
+  const exact = [row.name, `${row.name} (Borderlands)`]
   const lower = row.name.toLowerCase()
-  for (const h of hits.filter((x) => x.title.toLowerCase() === lower || x.title.toLowerCase() === `${lower} (borderlands)`)) {
-    for (const sub of await wikiSubpages(h.title)) out.push({ url: sub.url, title: sub.title, from: 'wiki subpage' as const })
+  const subs: { title: string; url: string }[] = []
+  for (const t of [...new Set([...hits.map((h) => h.title), ...exact])].filter((t) => t.toLowerCase() === lower || t.toLowerCase() === `${lower} (borderlands)`)) {
+    subs.push(...(await wikiSubpages(t)))
   }
+  const previews = await wikiPreviews([...hits.map((h) => h.title), ...exact, ...subs.map((s) => s.title)])
+  const part = assetPart(row).toLowerCase()
+  const out: PageCandidate[] = []
+  const add = (title: string, from: PageCandidate['from'], snippet?: string) => {
+    const p = previews.get(title)
+    if (!p && from === 'wiki title') return
+    const match = p && part && p.parts.some((x) => x.toLowerCase() === part) ? `the wiki infobox gives this item's part, ${assetPart(row)}` : undefined
+    out.push({ url: wikiUrl(p?.title ?? title), title: p?.title ?? title, from, note: p ? previewNote(p) : snippet, match })
+  }
+  for (const h of hits) add(h.title, 'wiki search', h.snippet)
+  for (const t of exact) add(t, 'wiki title')
+  for (const s of subs) add(s.title, 'wiki subpage')
   return out
 }
 
