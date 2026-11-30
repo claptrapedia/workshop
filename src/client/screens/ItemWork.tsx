@@ -7,7 +7,7 @@ import { KEYS, get, post } from '../api.ts'
 import { useAction } from '../work.tsx'
 import { C, ELEMENT, MONO, RARITY } from '../theme.ts'
 import { Chip, DataChip, Empty, Kicker, MonoButton, Panel, TextAction } from '../ui/kit.tsx'
-import { SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
+import { CardView, SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
 
@@ -288,7 +288,7 @@ function blankDraft(item: CandidateDetail): Draft {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sources                                                             */
+/* References                                                          */
 /* ------------------------------------------------------------------ */
 
 function SharePicker({ url, item, onClose }: { url: string; item: CandidateDetail; onClose: () => void }) {
@@ -337,7 +337,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
   const [showRejected, setShowRejected] = useState(false)
   const own = data?.own ?? []
   return (
-    <Panel title="Sources" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{own.length} pages</Chip><MonoButton hover={C.signal} disabled={!own.length} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{own.length} pages</Chip><MonoButton hover={C.signal} disabled={!own.length} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {own.length ? (
         <Box>
           {own.map((s) => (
@@ -354,7 +354,14 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
                   <MonoButton hover={C.danger} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/reject`, { url: s.url }))} title="The wrong page. A later run will not add it again."><Ban /> Reject</MonoButton>
                 </>
               }
-              below={s.note ? <Box sx={{ mt: 0.5, fontSize: 13, color: 'rgba(159,171,188,0.7)' }}>{s.addedBy === 'agent' ? 'Agent: ' : ''}{s.note}</Box> : undefined}
+              below={
+                s.note || s.capture?.card ? (
+                  <>
+                    {s.note && <Box sx={{ mt: 0.5, fontSize: 13, color: 'rgba(159,171,188,0.7)' }}>{s.addedBy === 'agent' ? 'Agent: ' : ''}{s.note}</Box>}
+                    {s.capture?.card && <CardView card={s.capture.card} />}
+                  </>
+                ) : undefined
+              }
             />
           ))}
         </Box>
@@ -400,10 +407,10 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
 function Panels({ item, gameData }: { item: CandidateDetail; gameData: ReactNode }) {
   if (!RESEARCHABLE.has(item.group) || item.removed) return <>{gameData}</>
   return (
-    <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xl: 'minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr)', lg: '1fr 1fr' } }}>
-      <DraftPanel item={item} />
+    <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xl: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr)', lg: '1fr 1fr' } }}>
       {gameData}
       <SourcesPanel item={item} />
+      <DraftPanel item={item} />
     </Box>
   )
 }

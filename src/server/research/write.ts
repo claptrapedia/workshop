@@ -4,6 +4,8 @@ import { schemaForPrompt } from '../catalogue/schema.ts'
 import { capturesText, describeRow, gatherEvidence, type Evidence } from './evidence.ts'
 import { getDraft, saveProposal } from './drafts.ts'
 import { sha256 } from '../sources/text.ts'
+import { getCard, type Card } from '../sources/captures.ts'
+import { ensureCard, readCard, rollFromCard } from './card.ts'
 import { GAME_ID, ITEM_TYPE_IDS, ORIGINS, slugify } from '../../shared/vocab.ts'
 import { emptyRoll, type Draft, type ItemDraft } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
@@ -15,7 +17,8 @@ import type { Row } from '../library.ts'
  * The app stores the sentences the agent returns, trimmed. It does not write or assemble one.
  */
 
-export const STYLE = `Write clear, concise, grammatical British English. Every sentence is your own: do not copy or closely paraphrase a sentence from the wiki, LootLemon or a game file. No marketing tone, no second person, no emoji.`
+export const STYLE = `Write clear, concise, grammatical British English. Every sentence is your own: do not copy or closely paraphrase a sentence from the wiki, LootLemon or a game file. No marketing tone, no second person, no emoji.
+Write in the catalogue's own voice. The reader never sees where a fact came from, so never mention a source: no wiki, talk page, LootLemon, website, page, article, card listing, forum, "the evidence" or "the game files", and no "players on ..." or "according to ...". State a settled fact plainly. When a fact is disputed, anecdotal or not confirmed, hedge it in general terms instead, such as "reportedly", "it is said that", "some testing suggests", "players have found" or "this is disputed".`
 
 export class NoEvidence extends Error {}
 
@@ -59,7 +62,8 @@ type ItemFacts = Omit<ItemDraft, 'kind' | 'id' | 'slug' | 'name' | 'item_type_id
 
 const ITEM_TABLES = ['items', 'item_manufacturers', 'item_rarities', 'item_elements', 'item_rolls', 'item_stat_ranges', 'item_skills', 'item_abilities', 'item_flavours', 'prefixes', 'item_tags', 'keywords', 'part_slots', 'parts', 'part_modifiers', 'item_part_slots', 'item_parts', 'drops']
 
-function itemFactsPrompt(row: Row, evidence: Evidence, v: Vocab, published: Record<string, unknown> | null): string {
+function itemFactsPrompt(row: Row, evidence: Evidence, v: Vocab, published: Record<string, unknown> | null, cards: Card[] = []): string {
+  const read = cards.filter((c) => c.reading)
   return `You are preparing one catalogue entry for Claptrapedia, the Borderlands 1 catalogue. Decide the facts only. Do not write any descriptive prose in this step.
 
 ENTITY
@@ -77,7 +81,7 @@ ${evidence.extract}
 
 CAPTURED PAGES
 ${capturesText(evidence)}
-
+${read.length ? `\nTHE ITEM CARD IMAGE (read off the card picture the page shows; this is the item's roll)\n${read.map((c) => `${c.url}: ${JSON.stringify(c.reading)}`).join('\n')}\n` : ''}
 RULES
 - Use only facts the extract or the captured pages support. Leave a value null or a list empty when the evidence does not support it. Record each conflicting figure, uncertain match or unknown required value in "conflicts".
 - item_type_id is ${row.itemType ?? 'the bucket'} unless the evidence clearly shows a different bucket. subtype_id is required for a weapon, a shield and a grenade mod, and null for a class mod or an artifact. character_id is required for a class mod or an artifact and null otherwise. The candidate says subtype ${row.subtype ?? 'unknown'} and character ${row.characterId ?? 'none'}.
@@ -87,7 +91,7 @@ RULES
 - rarities: each tier the item can spawn as. A unique is one row.
 - elements: each element it can roll, with the x1 to x4 tech rating spread when the evidence has it (a fixed x4 is 4 and 4). Never a "none" element. Null multipliers on a shield.
 - projectile_min and projectile_max: the xN beside damage on a weapon card, both null when the card shows no xN and on any item that is not a weapon.
-- roll: the one card a page shows, at its level. When a page lists several example cards (the wiki talk page often does), choose one complete card, preferring the highest level, and copy its numbers exactly; record the card's model or level in "conflicts" so the operator can see which one. A weapon fills level, damage, accuracy, fire_rate, magazine; a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles only when the card picked one value inside a projectile spread; multiplier only when the card picked one rating inside a tech-rating spread. Null roll for a class mod or an artifact, or when no page shows a card.
+- roll: the item card image reading above when there is one: copy its numbers exactly. Otherwise the one card a page shows, at its level. When a page lists several example cards (the wiki talk page often does), choose one complete card, preferring the highest level, and copy its numbers exactly; record the card's model or level in "conflicts" so the operator can see which one. A weapon fills level, damage, accuracy, fire_rate, magazine; a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles only when the card picked one value inside a projectile spread; multiplier only when the card picked one rating inside a tech-rating spread. Null roll for a class mod or an artifact, or when no page shows a card.
 - stat_ranges: the part spread for accuracy, fire-rate and magazine on a weapon, recharge-delay on a shield. Never damage, capacity or recharge-rate.
 - skills: a class mod's bonus points to tree skills of its character (skill ids from the list). A card line that is not a skill point goes in abilities, in card order.
 - flavours: the quote printed on the card, kind red (the red text, at most one) or white. The quote exactly as printed. self is true when the effect applies to the wielder.
@@ -97,7 +101,7 @@ RULES
 - drops: dedicated sources by name (enemies, locations, missions) and the world pools (ids from the list) the evidence names. There is no drop chance.
 - action_skill_id: for an artifact, the action skill the page says it changes. Null otherwise.
 - behaviour: short factual notes on how the item works past its card numbers, for the prose writer, each one a fact the evidence states.
-- quirks: bugs, quirks or exceptions the evidence states. Not a fact already stored in another field (such as the prefix list, the parts, a drop source or a card number). Empty when there is none.
+- quirks: bugs, quirks or exceptions the evidence states. Say whether each is settled or only reported or disputed, without naming the page it came from. Not a fact already stored in another field (such as the prefix list, the parts, a drop source or a card number). Empty when there is none.
 - flavour_evidence: for each flavour quote, what the evidence says the line does in play ("effect") and any aside it states, such as the song or film it references ("aside"). Copy only what the evidence says; null when it says nothing.
 
 Reply with JSON only:
@@ -281,7 +285,7 @@ ${published ? `THE CURRENT PUBLISHED SENTENCES\nsummary: ${JSON.stringify(publis
 ${STYLE}
 - summary: one line, no line breaks: what this item does. Not the red text, not a card number, not where it drops.
 - description: how the item works past the summary. Not lore for its own sake, not the red text, not the card numbers, not a drop source. One or two short paragraphs, or null if the summary already says everything.
-- notes: only a bug, quirk or exception from the list above that is not already a column. null when that list is empty.
+- notes: only a bug, quirk or exception from the list above that is not already a column. null when that list is empty. A quirk that the list attributes to a source (\"the talk page says\", \"players on the wiki report\") is written without the source, hedged as the rules above say.
 - For each flavour quote: summary is the one-line effect of that line in play; description only when the line needs more; notes only for an aside such as a reference or a bug. Never repeat the quote.
 - For each prefix, a one-line summary only when the facts say what it does; otherwise null.
 - For each part, a one-line summary only when the part needs one; otherwise null.
@@ -324,7 +328,7 @@ export async function findPublished(table: 'items' | 'enemies' | 'locations' | '
 }
 
 export function inputsHash(evidence: Evidence): string {
-  return sha256(JSON.stringify([evidence.row.name, evidence.row.itemType, evidence.row.subtype, evidence.row.characterId, evidence.extract.length, evidence.own.map((c) => [c.url, c.factsHash]), evidence.shared.map((s) => [s.capture.url, s.capture.factsHash])]))
+  return sha256(JSON.stringify([evidence.row.name, evidence.row.itemType, evidence.row.subtype, evidence.row.characterId, evidence.extract.length, evidence.own.map((c) => [c.url, c.factsHash, getCard(c.url)?.hash ?? null]), evidence.shared.map((s) => [s.capture.url, s.capture.factsHash])]))
 }
 
 /** The catalogue lookups a draft needs. Tests replace them so they do not need PostgreSQL. */
@@ -345,14 +349,37 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
   const published = await deps.published('items', row.name, slug)
   const itemId = (published?.id as string | undefined) ?? slug
 
+  const cards: Card[] = []
+  const cardNotes: string[] = []
+  for (const c of evidence.own) {
+    try {
+      if (!(await ensureCard(c.url))) continue
+      onStep?.(`Waiting on the agent: reading the ${row.name} item card`)
+      const card = await readCard(c.url, row.name, id, v.elements)
+      if (card?.reading) cards.push(card)
+    } catch (error) {
+      cardNotes.push(`The item card on ${c.url} could not be read, so the roll comes from the page text. ${(error as Error).message}`)
+    }
+  }
+
   onStep?.(`Waiting on the agent: deciding the facts for ${row.name}`)
-  const facts = await runAgentJson({ prompt: itemFactsPrompt(row, evidence, v, published), step: `deciding the facts for ${row.name}`, candidateId: id }, (raw) => cleanItemFacts(raw as Record<string, unknown>, row, v))
+  const facts = await runAgentJson({ prompt: itemFactsPrompt(row, evidence, v, published, cards), step: `deciding the facts for ${row.name}`, candidateId: id }, (raw) => cleanItemFacts(raw as Record<string, unknown>, row, v))
 
   onStep?.(`Waiting on the agent: writing the ${row.name} prose`)
   const prose = await runAgentJson({ prompt: itemProsePrompt(row.name, facts.value, published), step: `writing the ${row.name} prose`, candidateId: id, effort: 'low', agent: facts.agent }, validateProse)
 
   const f = facts.value
   const p = prose.value
+  const card = cards[0]
+  if (card?.reading) {
+    const fromCard = rollFromCard(card.reading, f.item_type_id, f.elements, f.projectile_min !== f.projectile_max, new Set(v.elements.map((e) => e.id)))
+    if (fromCard) {
+      const differs = f.roll && (Object.keys(fromCard) as (keyof typeof fromCard)[]).filter((k) => fromCard[k] !== null && f.roll![k] !== null && fromCard[k] !== f.roll![k])
+      if (differs?.length) cardNotes.push(`The page text gives a different ${differs.join(', ')} from the item card; the card wins.`)
+      cardNotes.push(`The roll is read from the item card image on ${card.url} (level ${fromCard.level}).`)
+      f.roll = fromCard
+    }
+  }
   const prefixSummary = new Map(p.prefixes.map((x) => [x.name.toLowerCase(), x.summary]))
   const partSummary = new Map(p.parts.map((x) => [x.part_id, x.summary]))
   const reasons: string[] = []
@@ -393,7 +420,7 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
     drops: f.drops,
     references: evidence.own.map((c) => c.url),
     changed: Object.fromEntries(Object.entries(p.changed ?? {}).filter(([, why]) => !!why)) as Record<string, string>,
-    conflicts: [...f.conflicts, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
+    conflicts: [...f.conflicts, ...cardNotes, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
   }
   const saved = saveProposal(id, draft, { agent: facts.agent, model: facts.model, proseModel: `${prose.agent === facts.agent ? '' : `${prose.agent} `}${prose.model} (low effort)`, published, inputsHash: inputsHash(evidence) })
   return { draft: saved.data, facts, prose }

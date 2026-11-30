@@ -17,7 +17,66 @@ export type CaptureSummary = {
   recaptureReason: string | null
   checkedAt: string | null
   title: string | null
+  card?: CardSummary | null
 } | null
+
+export type CardReading = {
+  level: number | null
+  title: string | null
+  manufacturer: string | null
+  damage: number | null
+  projectiles: number | null
+  accuracy: number | null
+  fire_rate: number | null
+  magazine: number | null
+  capacity: number | null
+  recharge_rate: number | null
+  element: string | null
+  multiplier: number | null
+  lines: string[]
+}
+
+export type CardSummary = { image: string; src: string; reading: CardReading | null; model: string | null }
+
+/** The item card image the app saved from a page, and what the agent read off it. */
+export function CardView({ card }: { card: CardSummary }) {
+  const r = card.reading
+  const stats: [string, string | number | null][] = r
+    ? [
+        ['level', r.level],
+        ['damage', r.damage === null ? null : `${r.damage}${r.projectiles ? ` x${r.projectiles}` : ''}`],
+        ['accuracy', r.accuracy],
+        ['fire rate', r.fire_rate],
+        ['magazine', r.magazine],
+        ['capacity', r.capacity],
+        ['recharge', r.recharge_rate],
+        ['element', r.element ? `${r.element}${r.multiplier ? ` x${r.multiplier}` : ''}` : null],
+      ]
+    : []
+  return (
+    <Box sx={{ mt: 1, display: 'flex', gap: 1.5, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+      <Box component="a" href={card.src} target="_blank" rel="noreferrer" sx={{ flex: '0 0 auto', lineHeight: 0, border: '1px solid rgba(35,41,52,0.7)' }} title="The item card image the roll is read from">
+        <Box component="img" src={card.image} alt="Item card" sx={{ display: 'block', width: 220, maxWidth: '100%', height: 'auto' }} />
+      </Box>
+      <Box sx={{ minWidth: 140, flex: 1 }}>
+        <Kicker>item card · {r ? 'read' : 'not read yet'}</Kicker>
+        {r ? (
+          <Box sx={{ mt: 0.75, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.5, rowGap: 0.25, fontFamily: MONO, fontSize: 12 }}>
+            {stats.filter(([, v]) => v !== null).map(([k, v]) => (
+              <Box key={k} sx={{ display: 'contents' }}>
+                <Box sx={{ color: 'rgba(159,171,188,0.7)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{k}</Box>
+                <Box sx={{ color: C.foreground }}>{v}</Box>
+              </Box>
+            ))}
+            {card.model && <Box sx={{ gridColumn: '1 / -1', mt: 0.5, color: 'rgba(159,171,188,0.6)' }}>read by {card.model}</Box>}
+          </Box>
+        ) : (
+          <Box sx={{ mt: 0.75, fontFamily: MONO, fontSize: 12, lineHeight: 1.6, color: 'rgba(159,171,188,0.7)' }}>The agent reads it when the draft is written. The roll comes from this card.</Box>
+        )}
+      </Box>
+    </Box>
+  )
+}
 
 export function siteLabel(url: string): string {
   try {

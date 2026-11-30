@@ -1,6 +1,8 @@
-import { HttpError, type Router } from '../http.ts'
+import fs from 'node:fs'
+import path from 'node:path'
+import { HttpError, sendFile, type Router } from '../http.ts'
 import { now, run } from '../store/db.ts'
-import { CaptureCheck, SITE_LABEL, captureSummary as summary, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf } from '../sources/captures.ts'
+import { CaptureCheck, SITE_LABEL, captureSummary as summary, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf, captureCard, cardDir } from '../sources/captures.ts'
 import { invalidate, log, task } from '../work.ts'
 
 export function setAttention(candidateId: string, step: string, message: string, detail: string | null): void {
@@ -42,6 +44,13 @@ export async function fetchWithReport(url: string, owner: { candidateId?: string
 }
 
 export function sourceRoutes(router: Router): void {
+  router.get('/api/cards/:file', (ctx) => {
+    if (!/^[0-9a-f]{16}\.png$/.test(ctx.params.file ?? '')) throw new HttpError(404, 'No such card image.', undefined, false)
+    const file = path.join(cardDir(), ctx.params.file!)
+    if (!fs.existsSync(file)) throw new HttpError(404, 'No such card image.', undefined, false)
+    sendFile(ctx.res, file, 'image/png')
+  })
+
   router.get('/api/proofs', () => {
     const proofs = getProofs()
     return {
@@ -111,6 +120,9 @@ export function sourceRoutes(router: Router): void {
       const saved = saveExtensionCapture({ jobId: String(body.jobId), token: String(body.token), url: String(body.url), html: String(body.html ?? '') })
       log({ level: 'success', action: 'extension', message: `Capture from the extension stored for ${saved.ticket.url} (${saved.capture.text.length.toLocaleString('en-GB')} characters)${saved.factsChanged ? '. Facts changed' : ''}.` })
       invalidate('sources', 'candidate', 'proofs')
+      void captureCard(saved.ticket.url, String(body.html ?? ''))
+        .then((card) => card && invalidate('sources', 'candidate'))
+        .catch((error: Error) => log({ level: 'warning', action: 'extension', message: `The card image on ${saved.ticket.url} was not saved. ${error.message}` }))
       if (saved.factsChanged) void followFactsChange(saved.ticket.url)
       return { ok: true, url: saved.ticket.url, owner: saved.ticket.owner, factsChanged: saved.factsChanged }
     } catch (error) {

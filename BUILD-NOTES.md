@@ -150,3 +150,11 @@ Nothing is guessed. The agent chooses from real addresses, plus its own web sear
 3. **Links on pages already captured** for the entity, one hop: a link that names the entity, or a subpage or the Talk page of its stored article. During a full run, after an item's pages are captured, the agent judges these (no web search) and the ones it keeps are captured too.
 
 There is no fixed number. The agent keeps every page about the entity (its own page on each site, the Talk page with cards, subpages, the overview for a common item) and leaves out pages that only mention it, lists, other games and look-alikes. Every address is still checked to exist, and rejected ones stay rejected. Live: Hellfire now finds four pages (LootLemon, the article, its Mechanics subpage, its Talk page). Gasher's full run found one more page through a link and captured it.
+
+## Item card rolls, prose voice, pane order (2026-11-30)
+
+- The roll comes from the LootLemon item card image (`img#item-card`). The capture saves it as PNG in `.data/store/cards/` (Chromium draws the AVIF; the agents cannot open AVIF). The agent reads it once per image (Claude Code opens it with Read only; Codex attaches it with `-i`); the reading is stored on the capture and re-read only when the image changes. Pages captured earlier get their card from the stored HTML on the next draft. The reading overrides the roll the facts step proposes; a disagreement with page text is listed in conflicts. The multiplier and projectile count are kept only when the item rolls a spread.
+- The References pane (renamed from Sources) shows each saved card and what was read off it.
+- Item panes run Game data, References, Draft.
+- Prose never names a source (wiki, talk page, LootLemon, "players on…"); disputed or anecdotal facts are hedged in general terms. The shared STYLE carries the rule, so enemies, locations, missions and base rows follow it too.
+- The migrate test copies only the STRUC and base DATA migrations from the database checkout, so an item file the operator exported does not break the fixture.

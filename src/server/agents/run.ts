@@ -27,6 +27,8 @@ export type AgentCall = {
   agent?: AgentId
   /** Try the other CLI once when this one fails or hangs. */
   fallback?: boolean
+  /** Image files the agent must look at. Codex attaches them; Claude Code opens them with Read. */
+  images?: string[]
 }
 
 export type AgentResult = {
@@ -117,15 +119,19 @@ function modelRejected(text: string): boolean {
   return /model.{0,80}(not (found|available|supported|exist)|invalid|unknown|does not exist|is not available|unsupported)|(unknown|invalid|unsupported) model/i.test(text)
 }
 
-export function launch(agent: AgentId, model: string, opts: { web?: boolean; effort?: string; cwd: string; outFile: string }): { command: string; args: string[] } {
+export function launch(agent: AgentId, model: string, opts: { web?: boolean; effort?: string; cwd: string; outFile: string; images?: string[] }): { command: string; args: string[] } {
   const effort = opts.effort ?? 'medium'
+  const images = opts.images ?? []
   if (agent === 'claude') {
     const args = ['-p', '--output-format', 'json', '--model', model, '--effort', effort, '--no-session-persistence', '--strict-mcp-config']
     if (opts.web) args.push('--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch', 'WebFetch')
-    else args.push('--tools', '')
+    else if (images.length) {
+      args.push('--tools', 'Read', '--allowedTools', 'Read')
+      for (const dir of new Set(images.map((i) => path.dirname(i)))) args.push('--add-dir', dir)
+    } else args.push('--tools', '')
     return { command: 'claude', args }
   }
-  const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-m', model, '-c', `model_reasoning_effort=${effort}`, '-s', 'read-only', '-C', opts.cwd, '-o', opts.outFile]
+  const args = ['exec', '--skip-git-repo-check', '--ephemeral', ...images.flatMap((i) => ['-i', i]), '-m', model, '-c', `model_reasoning_effort=${effort}`, '-s', 'read-only', '-C', opts.cwd, '-o', opts.outFile]
   if (opts.web) args.push('-c', 'web_search=live')
   args.push('-')
   return { command: 'codex', args }
@@ -206,8 +212,11 @@ async function attempt(agent: AgentId, call: AgentCall, model: string): Promise<
   const cwd = path.join(paths().tmp, 'agent')
   fs.mkdirSync(cwd, { recursive: true })
   const outFile = path.join(cwd, `codex-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
-  const { command, args } = launch(agent, model, { web: call.web, effort: call.effort, cwd, outFile })
-  const raw = await exec(command, args, call.prompt, cwd)
+  const { command, args } = launch(agent, model, { web: call.web, effort: call.effort, cwd, outFile, images: call.images })
+  const prompt = call.images?.length
+    ? `${agent === 'claude' ? `First open ${call.images.length > 1 ? 'these image files' : 'this image file'} with the Read tool: ${call.images.join(', ')}` : `The attached image${call.images.length > 1 ? 's are' : ' is'}: ${call.images.map((i) => path.basename(i)).join(', ')}`}\n\n${call.prompt}`
+    : call.prompt
+  const raw = await exec(command, args, prompt, cwd)
   const report: AttemptReport = {
     agent,
     command: `${command} ${args.map(quote).join(' ')}`,

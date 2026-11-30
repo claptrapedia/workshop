@@ -186,6 +186,7 @@ export function getDb(): DatabaseSync {
   db.exec(SCHEMA)
   ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
   ensureColumns(db, 'sources', { checked_at: 'TEXT' })
+  ensureColumns(db, 'captures', { card_src: 'TEXT', card_file: 'TEXT', card_hash: 'TEXT', card_reading: 'TEXT' })
   return db
 }
 

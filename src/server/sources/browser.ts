@@ -76,3 +76,27 @@ export async function render(url: string): Promise<Rendered> {
     await context.close().catch(() => {})
   }
 }
+
+/**
+ * An item card image as PNG. LootLemon serves its cards as AVIF, which the agents cannot
+ * open, so Chromium draws the image at its own size and the app keeps a screenshot of it.
+ */
+export async function cardPng(src: string): Promise<Buffer> {
+  const b = await getBrowser()
+  const context = await b.newContext({ viewport: { width: 1200, height: 1200 }, deviceScaleFactor: 1 })
+  const page = await context.newPage()
+  try {
+    await page.setContent(`<!doctype html><html><body style="margin:0;background:#000"><img id="card" src="${src.replace(/"/g, '&quot;')}"></body></html>`)
+    const ok = await page
+      .waitForFunction(() => {
+        const img = document.getElementById('card') as HTMLImageElement | null
+        return !!img && img.complete && img.naturalWidth > 0
+      }, undefined, { timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false)
+    if (!ok) throw new Error(`The card image at ${src} did not load.`)
+    return await page.locator('#card').screenshot({ type: 'png' })
+  } finally {
+    await context.close().catch(() => {})
+  }
+}

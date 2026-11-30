@@ -1,6 +1,10 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { parse } from 'node-html-parser'
+import { paths } from '../config.ts'
 import { all, now, one, run } from '../store/db.ts'
-import { render } from './browser.ts'
+import { cardPng, render } from './browser.ts'
 import { extractFacts, factsHash, htmlToText, titleOf } from './text.ts'
 import { WIKI_HOST, infobox, wikiParse, wikiRevision, wikiTitle, wikiUrl } from './wiki.ts'
 
@@ -174,7 +178,74 @@ export async function fetchCapture(url: string): Promise<SaveResult & { site: Si
     method: 'fetch',
     signal: { kind: 'http', etag: page.headers['etag'] ?? null, lastModified: page.headers['last-modified'] ?? null, factsHash: '' },
   })
+  await captureCard(url, page.html)
   return { ...saved, site }
+}
+
+/* ------------------------------------------------------------------ */
+/* The item card image                                                 */
+/* ------------------------------------------------------------------ */
+
+/** What a card image reads as. Every value is what the card prints; null when it prints nothing. */
+export type CardReading = {
+  level: number | null
+  title: string | null
+  manufacturer: string | null
+  damage: number | null
+  projectiles: number | null
+  accuracy: number | null
+  fire_rate: number | null
+  magazine: number | null
+  capacity: number | null
+  recharge_rate: number | null
+  element: string | null
+  multiplier: number | null
+  lines: string[]
+}
+
+export type Card = { url: string; src: string; file: string; hash: string; reading: CardReading | null; readingModel: string | null; readHash: string | null }
+
+/** The card image a page shows: LootLemon's img#item-card. */
+export function cardSrcOf(html: string, pageUrl: string): string | null {
+  if (siteOf(pageUrl) !== 'lootlemon') return null
+  const img = parse(html).querySelector('img#item-card')
+  const raw = img?.getAttribute('src') || img?.getAttribute('srcset')?.split(',')[0]?.trim().split(/\s+/)[0] || ''
+  if (!raw) return null
+  try {
+    return new URL(raw, pageUrl).toString()
+  } catch {
+    return null
+  }
+}
+
+export function cardDir(): string {
+  return path.join(paths().store, 'cards')
+}
+
+/** Saves the card image of a captured page as PNG. A page with no card, or the same card, is left alone. */
+export async function captureCard(url: string, html: string): Promise<Card | null> {
+  const src = cardSrcOf(html, url)
+  if (!src) return null
+  const current = getCard(url)
+  if (current && current.src === src && fs.existsSync(path.join(cardDir(), current.file))) return current
+  const png = await cardPng(src)
+  const hash = crypto.createHash('sha256').update(png).digest('hex')
+  const file = `${crypto.createHash('sha256').update(url).digest('hex').slice(0, 16)}.png`
+  fs.mkdirSync(cardDir(), { recursive: true })
+  fs.writeFileSync(path.join(cardDir(), file), png)
+  run('UPDATE captures SET card_src = ?, card_file = ?, card_hash = ?, card_reading = CASE WHEN card_hash = ? THEN card_reading ELSE NULL END WHERE url = ?', src, file, hash, hash, url)
+  return getCard(url)
+}
+
+export function getCard(url: string): Card | null {
+  const row = one<{ card_src: string | null; card_file: string | null; card_hash: string | null; card_reading: string | null }>('SELECT card_src, card_file, card_hash, card_reading FROM captures WHERE url = ?', url)
+  if (!row?.card_src || !row.card_file || !row.card_hash) return null
+  const stored = row.card_reading ? (JSON.parse(row.card_reading) as { reading: CardReading; model: string; hash: string }) : null
+  return { url, src: row.card_src, file: row.card_file, hash: row.card_hash, reading: stored?.reading ?? null, readingModel: stored?.model ?? null, readHash: stored?.hash ?? null }
+}
+
+export function saveCardReading(url: string, reading: CardReading, model: string, hash: string): void {
+  run('UPDATE captures SET card_reading = ? WHERE url = ?', JSON.stringify({ reading, model, hash }), url)
 }
 
 /* ------------------------------------------------------------------ */
@@ -286,7 +357,11 @@ export async function runLootlemonProof(): Promise<Proof> {
 export function captureSummary(url: string) {
   const c = getCapture(url)
   if (!c) return null
-  return { method: c.method, capturedAt: c.capturedAt, chars: c.text.length, signal: c.signal, needsRecapture: c.needsRecapture, recaptureReason: c.recaptureReason, checkedAt: c.checkedAt, title: c.title }
+  const card = getCard(url)
+  return {
+    method: c.method, capturedAt: c.capturedAt, chars: c.text.length, signal: c.signal, needsRecapture: c.needsRecapture, recaptureReason: c.recaptureReason, checkedAt: c.checkedAt, title: c.title,
+    card: card ? { image: `/api/cards/${card.file}?v=${card.hash.slice(0, 8)}`, src: card.src, reading: card.readHash === card.hash ? card.reading : null, model: card.readHash === card.hash ? card.readingModel : null } : null,
+  }
 }
 
 export { wikiRevision }

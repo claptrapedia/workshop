@@ -39,7 +39,8 @@ before(() => {
   fs.mkdirSync(path.join(checkout, 'db/migrations'), { recursive: true })
   fs.mkdirSync(path.join(site, 'public'), { recursive: true })
   fs.copyFileSync(path.join(real, 'schema.sql'), path.join(checkout, 'db/schema.sql'))
-  for (const f of fs.readdirSync(path.join(real, 'migrations'))) fs.copyFileSync(path.join(real, 'migrations', f), path.join(checkout, 'db/migrations', f))
+  // Structure and base data only: an item file the operator has exported is not part of the fixture.
+  for (const f of fs.readdirSync(path.join(real, 'migrations')).filter((f) => /_STRUC_|_DATA_base\.sql$/.test(f))) fs.copyFileSync(path.join(real, 'migrations', f), path.join(checkout, 'db/migrations', f))
   fs.copyFileSync('/Users/keogh/Sites/claptrapedia/database/Dockerfile', path.join(checkout, 'Dockerfile'))
   installExtract(stageZip(EXTRACT_ZIP))
   hellfire = lib.listRows({ q: 'hellfire', group: 'weapon/smg' })[0]!.id
