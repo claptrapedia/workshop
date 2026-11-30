@@ -170,7 +170,7 @@ LootLemon's enemy, boss and quest pages (`/loot-source/…`) and place pages (`/
 
 ## Remembered UI state
 
-`src/client/persist.ts` keeps UI state in this browser's localStorage under `workshop.`, so it survives refreshes and server restarts: the rail's open groups, the Library's open groups, search, status filter, "without an image" and "removed" toggles and Refetch, the Preview tree's filter and closed branches, the Catalogue's open tables, the Log's level and search, the work bar's Recent panel, "show rejected" on an item, and each draft section's show/hide (kept across items; until set, a section opens when it has data). The last page open is remembered too: when the app starts on a bare `/` (as `pnpm dev` opens it) it returns there. Reset app clears every `workshop.` key.
+`src/client/persist.ts` keeps UI state in this browser's localStorage under `workshop.`, so it survives refreshes and server restarts: the rail's open groups, the Library's open groups, search, status filter, "without an image" and "removed" toggles and Refetch, the Preview tree's filter and closed branches, the Catalogue's open tables, the Log's level and search, the work bar's Recent panel, "show rejected" on an item, and each draft section's show/hide (kept across items; until set, a section opens when it has data). The app always opens at `/`; the last page is not restored (the operator asked for root). Reset app clears every `workshop.` key.
 
 ## Phases: Find, Draft, Queue
 
