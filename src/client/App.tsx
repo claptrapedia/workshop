@@ -14,6 +14,7 @@ import Settings from './screens/Settings.tsx'
 import Sources from './screens/Sources.tsx'
 import Queue from './screens/Queue.tsx'
 import Catalogue from './screens/Catalogue.tsx'
+import Preview from './screens/Preview.tsx'
 import { useWork } from './work.tsx'
 import { C } from './theme.ts'
 
@@ -54,7 +55,7 @@ export default function App() {
           </Box>
         ) : (
           <Box sx={{ display: 'flex', minHeight: 0, flex: 1 }}>
-            <TypeRail />
+            {!pathname.startsWith('/preview') && <TypeRail />}
             <Box component="main" ref={main} id="main-scroll" sx={{ minHeight: 0, minWidth: 0, flex: 1, overflowY: 'auto' }}>
               <Box key={pathname.split('/')[1]} className="page-in" sx={{ width: '100%', px: { xs: 2.5, md: 4, xl: 5, '2xl': 7 }, pb: 12, pt: { xs: 3, md: 4 } }}>
                 <Routes>
@@ -63,6 +64,8 @@ export default function App() {
                   <Route path="/sources" element={<Sources />} />
                   <Route path="/queue" element={<Queue />} />
                   <Route path="/catalogue" element={<Catalogue />} />
+                  <Route path="/preview" element={<Preview />} />
+                  <Route path="/preview/:id" element={<Preview />} />
                   <Route path="/log" element={<Log />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="*" element={<Navigate to="/" replace />} />

@@ -154,7 +154,7 @@ export function migrateRoutes(router: Router): void {
     task('Applying pending migrations to the catalogue database on 127.0.0.1:5432', async () => {
       const out = await applyLocally()
       log({ level: out.ok ? 'success' : 'error', action: 'apply', message: out.ok ? 'Apply locally finished: pnpm migrate applied pending migrations to 127.0.0.1:5432 and refreshed db/schema.sql.' : 'Apply locally failed. The catalogue database is unchanged by the failed statement.', detail: out.output })
-      invalidate('queue', 'database')
+      invalidate('queue', 'database', 'preview')
       if (!out.ok) throw new HttpError(500, 'pnpm migrate failed.', out.output)
       return out
     }),
