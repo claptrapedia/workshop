@@ -167,3 +167,7 @@ There is no fixed number. The agent keeps every page about the entity (its own p
 ## Find pages: LootLemon enemy, mission and location pages
 
 LootLemon's enemy, boss and quest pages (`/loot-source/…`) and place pages (`/location/…`) carry no game in the address, unlike item pages that end in `-bl1`, so the sitemap match used to drop them and the prompt told the agent LootLemon had no enemy pages. They are now kept as candidates, and each one's page title (such as "Bone Head • BL1 – Unique Enemy") is fetched once and kept in meta; a page whose title names another game is dropped, and the agent sees the title beside the address. The prompt now says LootLemon covers named enemies, quests and places. Live: Bone Head stores `loot-source/bone-head` and `wiki/Bone_Head`.
+
+## Remembered UI state
+
+`src/client/persist.ts` keeps UI state in this browser's localStorage under `workshop.`, so it survives refreshes and server restarts: the rail's open groups, the Library's open groups, search, status filter, "without an image" and "removed" toggles and Refetch, the Preview tree's filter and closed branches, the Catalogue's open tables, the Log's level and search, the work bar's Recent panel, "show rejected" on an item, and each draft section's show/hide (kept across items; until set, a section opens when it has data). The last page open is remembered too: when the app starts on a bare `/` (as `pnpm dev` opens it) it returns there. Reset app clears every `workshop.` key.

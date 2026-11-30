@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { clearPersisted } from '../persist.ts'
 import { Box, Button, Dialog, InputBase } from '@mui/material'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Eraser, TriangleAlert, Upload } from 'lucide-react'
@@ -60,6 +61,7 @@ export default function Settings() {
     const out = await act(() => post<{ ok: boolean }>('/api/reset', { text: confirmText }))
     setConfirmText('')
     if (out?.ok) {
+      clearPersisted()
       await qc.invalidateQueries()
       navigate('/')
     }

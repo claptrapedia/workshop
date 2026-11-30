@@ -17,10 +17,12 @@ import Catalogue from './screens/Catalogue.tsx'
 import Preview from './screens/Preview.tsx'
 import { useWork } from './work.tsx'
 import { C } from './theme.ts'
+import { usePersisted } from './persist.ts'
 
 export default function App() {
   const { state } = useWork()
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const main = useRef<HTMLDivElement>(null)
   const ready = !!state?.ready
 
@@ -30,6 +32,22 @@ export default function App() {
   useEffect(() => {
     main.current?.scrollTo({ top: 0 })
   }, [pathname])
+
+  // The page last open is remembered. When the app starts on a bare / (pnpm dev opens a new
+  // tab there), it goes back to that page; a refresh already keeps its own address.
+  const [lastPage, setLastPage] = usePersisted('lastPage', '/')
+  const restored = useRef(false)
+  useEffect(() => {
+    if (!ready) return
+    if (!restored.current) {
+      restored.current = true
+      if (pathname === '/' && !location.search && lastPage !== '/') {
+        navigate(lastPage, { replace: true })
+        return
+      }
+    }
+    setLastPage(pathname + location.search)
+  }, [ready, pathname, location.search])
 
   // The extension sends captures back here, and asks to return to the item it opened.
   useEffect(

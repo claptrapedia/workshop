@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Button } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Play, Telescope } from 'lucide-react'
@@ -15,7 +15,7 @@ type BaseRow = { key: string; table: string; id: string; parent: string | null; 
 export default function Catalogue() {
   const { data, error } = useQuery({ queryKey: ['base'], queryFn: () => get<{ tables: { table: string; label: string }[]; rows: BaseRow[] }>('/api/base') })
   const act = useAction()
-  const [open, setOpen] = useState<Record<string, boolean>>({ characters: true })
+  const [open, setOpen] = usePersisted<Record<string, boolean>>('catalogue.open', { characters: true })
   const rows = data?.rows ?? []
   const needing = rows.filter((r) => r.needs.length)
   return (

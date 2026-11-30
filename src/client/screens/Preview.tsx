@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Collapse, InputBase } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Database, ExternalLink, Search } from 'lucide-react'
@@ -63,8 +64,8 @@ function buildTree(items: TreeItem[], filter: string): Trunk[] {
 }
 
 function ItemTree({ items, current }: { items: TreeItem[]; current: string | null }) {
-  const [filter, setFilter] = useState('')
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const [filter, setFilter] = usePersisted('preview.filter', '')
+  const [closed, setClosed] = usePersisted<Record<string, boolean>>('preview.closed', {})
   const navigate = useNavigate()
   const tree = useMemo(() => buildTree(items, filter), [items, filter])
   const toggle = (k: string) => setClosed((m) => ({ ...m, [k]: !m[k] }))

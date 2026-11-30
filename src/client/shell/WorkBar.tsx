@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Collapse } from '@mui/material'
 import { ChevronDown, Crosshair, Pause, Play, Square } from 'lucide-react'
 import { useNavigate } from 'react-router'
@@ -22,7 +22,7 @@ export default function WorkBar({ ready }: { ready: boolean }) {
   const { bar, recent, setFocus } = useWork()
   const act = useAction()
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = usePersisted('workbar.open', false)
   const run = bar.run
   const paused = bar.mode === 'paused'
   const idle = bar.mode === 'idle'

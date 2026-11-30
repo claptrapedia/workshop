@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Collapse } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Bomb, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircuitBoard, Factory, Flag, Gem, Map as MapIcon, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
@@ -62,7 +62,7 @@ function Chevron({ open, enabled }: { open: boolean; enabled: boolean }) {
 
 export default function TypeRail() {
   const { data: groups = [] } = useQuery({ queryKey: KEYS.groups, queryFn: () => get<GroupNode[]>('/api/groups') })
-  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [open, setOpen] = usePersisted<Record<string, boolean>>('rail.open', {})
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()

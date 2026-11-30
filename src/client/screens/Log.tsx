@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, InputBase } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -61,8 +62,8 @@ function RunsPanel() {
 /** A plain reading screen of activity.jsonl in the workshop store. */
 export default function Log() {
   const { data: lines = [] } = useQuery({ queryKey: KEYS.log, queryFn: () => get<ActivityLine[]>('/api/activity') })
-  const [level, setLevel] = useState<string | null>(null)
-  const [q, setQ] = useState('')
+  const [level, setLevel] = usePersisted<string | null>('log.level', null)
+  const [q, setQ] = usePersisted('log.q', '')
   const shown = useMemo(() => lines.filter((l) => (!level || l.level === level) && (!q.trim() || `${l.message} ${l.action} ${l.detail ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))), [lines, level, q])
   const errors = lines.filter((l) => l.level === 'error').length
   return (

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Button, InputBase, Switch } from '@mui/material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ChevronRight, CornerDownRight, FileArchive, ImageOff, Pencil, Play, RefreshCw, RotateCcw, Search, Trash2, X, Check, Telescope } from 'lucide-react'
@@ -238,11 +239,11 @@ export default function Library() {
   const act = useAction()
   const [params, setParams] = useSearchParams()
   const selected = params.get('group')
-  const [q, setQ] = useState('')
-  const [status, setStatus] = useState<string | null>(null)
-  const [open, setOpen] = useState<Record<string, boolean>>({ weapon: true, 'weapon/smg': true })
-  const [removedOpen, setRemovedOpen] = useState(false)
-  const [noImage, setNoImage] = useState(false)
+  const [q, setQ] = usePersisted('library.q', '')
+  const [status, setStatus] = usePersisted<string | null>('library.status', null)
+  const [open, setOpen] = usePersisted<Record<string, boolean>>('library.open', { weapon: true, 'weapon/smg': true })
+  const [removedOpen, setRemovedOpen] = usePersisted('library.removedOpen', false)
+  const [noImage, setNoImage] = usePersisted('library.noImage', false)
   const [flash, setFlash] = useState<string | null>(null)
   const { data: groups = [] } = useQuery({ queryKey: KEYS.groups, queryFn: () => get<GroupNode[]>('/api/groups') })
   const { data: rows = [] } = useRows(q, status)
@@ -303,23 +304,8 @@ export default function Library() {
     }
   })
 
-  const [refetch, setRefetch] = useState(() => {
-    try {
-      return localStorage.getItem('workshop.refetch') === '1'
-    } catch {
-      return false
-    }
-  })
-  const toggleRefetch = () => {
-    setRefetch((v) => {
-      try {
-        localStorage.setItem('workshop.refetch', v ? '0' : '1')
-      } catch {
-        /* per-browser convenience only */
-      }
-      return !v
-    })
-  }
+  const [refetch, setRefetch] = usePersisted('refetch', false)
+  const toggleRefetch = () => setRefetch((v) => !v)
   const start = (job: 'find' | 'full' | 'check', scope: Record<string, unknown>) => void act(() => post('/api/runs/start', { job, scope, refetch }))
   const scopeOf = (key: string): Record<string, unknown> => {
     const [top, sub] = key.split('/')

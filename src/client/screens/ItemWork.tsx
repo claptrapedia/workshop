@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { usePersisted } from '../persist.ts'
 import { Box, Button, Checkbox, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Ban, Check, Download, ListPlus, PenLine, Play, Plus, RotateCcw, Search, Share2, Undo2, X, Telescope } from 'lucide-react'
@@ -90,7 +91,10 @@ function JsonSection({ label, value, onChange, hint }: { label: string; value: u
   const [bad, setBad] = useState<string | null>(null)
   useEffect(() => setText(JSON.stringify(value, null, 1)), [JSON.stringify(value)])
   const empty = Array.isArray(value) ? value.length === 0 : value === null
-  const [open, setOpen] = useState(!empty)
+  // The operator's show/hide for this section is kept across items; until then it opens when it has data.
+  const [override, setOverride] = usePersisted<boolean | null>(`draft.section.${label}`, null)
+  const open = override ?? !empty
+  const setOpen = (f: (v: boolean) => boolean) => setOverride(f(open))
   return (
     <Box>
       <Box component="button" onClick={() => setOpen((v) => !v)} sx={{ display: 'flex', width: '100%', alignItems: 'center', gap: 1, border: 0, bgcolor: 'transparent', p: 0, cursor: 'pointer' }}>
@@ -334,7 +338,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
   const act = useAction()
   const [adding, setAdding] = useState('')
   const [sharing, setSharing] = useState<string | null>(null)
-  const [showRejected, setShowRejected] = useState(false)
+  const [showRejected, setShowRejected] = usePersisted('item.showRejected', false)
   const own = data?.own ?? []
   return (
     <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{own.length} pages</Chip><MonoButton hover={C.signal} disabled={!own.length} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
