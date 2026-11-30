@@ -48,6 +48,7 @@ type Joined = {
   image_set: number | null
   draft_status: string | null
   attention_step: string | null
+  found_at: string | null
 }
 
 export type Row = ListRow & {
@@ -64,11 +65,12 @@ SELECT c.id, c.path_key, c.path_original, c.extract_name, c.auto_name, c.class_n
        c.item_type, c.subtype, c.character_id, c.family, c.named, c.origin, c.has_object, c.auto_reason, c.auto_stage,
        k.state AS c_state, k.state_reason AS c_reason, k.item_type AS c_item_type, k.subtype AS c_subtype,
        k.character_id AS c_character, k.type_set, k.name AS c_name, k.image_path AS c_image, k.image_set,
-       d.status AS draft_status, a.step AS attention_step
+       d.status AS draft_status, a.step AS attention_step, f.found_at
 FROM candidates c
 LEFT JOIN corrections k ON k.candidate_id = c.id
 LEFT JOIN drafts d ON d.candidate_id = c.id
-LEFT JOIN attention a ON a.candidate_id = c.id`
+LEFT JOIN attention a ON a.candidate_id = c.id
+LEFT JOIN finds f ON f.candidate_id = c.id`
 
 function statusOf(row: Joined): Status {
   if (row.attention_step) return 'needs_attention'
@@ -101,6 +103,7 @@ function toRow(j: Joined): Row {
     named: j.named === 1,
     origin: j.origin,
     status: statusOf(j),
+    found: !!j.found_at,
     image: ITEM_TYPE_IDS.has(group) ? matchImage({ itemType: itemTypeId, name, characterId, chosen: imageChosen ? j.c_image : null }) : null,
     duplicates: [],
     removed: removedByOperator || removedAutomatically,
@@ -158,6 +161,7 @@ function isDone(r: Row): boolean {
 export function groupTree(rows = workingRows()): GroupNode[] {
   const tally = (list: Row[]) => ({
     total: list.length,
+    found: list.filter((r) => r.found).length,
     done: list.filter(isDone).length,
     attention: list.filter((r) => r.status === 'needs_attention').length,
   })
@@ -284,6 +288,7 @@ export function findRow(id: string): Row | null {
     if (!row) return null
     const d = one<{ status: string }>('SELECT status FROM drafts WHERE candidate_id = ?', id)
     const a = one<{ step: string }>('SELECT step FROM attention WHERE candidate_id = ?', id)
+    row.found = !!one('SELECT 1 FROM finds WHERE candidate_id = ?', id)
     row.status = a ? 'needs_attention' : d?.status === 'exported' ? 'exported' : d?.status === 'approved' ? 'approved' : d ? 'drafted' : 'not_started'
     return row
   }

@@ -7,6 +7,7 @@ import { addSource, scopesOf, sourceRows } from './sources.ts'
 import { describeRow } from './evidence.ts'
 import { getDraft } from './drafts.ts'
 import { log } from '../work.ts'
+import { now, run } from '../store/db.ts'
 
 /**
  * Find pages: the selected agent searches LootLemon and the wiki and returns the pages that
@@ -157,6 +158,8 @@ export async function findPages(id: string): Promise<FindResult> {
       if (added === 'added' || added === 'exists') out.stored.push(talk)
     }
   }
+  // Find pages finished for this candidate, whatever it stored.
+  run('INSERT INTO finds (candidate_id, found_at, pages) VALUES (?, ?, ?) ON CONFLICT(candidate_id) DO UPDATE SET found_at = excluded.found_at, pages = excluded.pages', id, now(), out.stored.length)
   if (out.dropped.length) {
     log({ level: 'note', action: 'find', candidate_id: id, message: `${row.name} · ${out.dropped.length} address${out.dropped.length > 1 ? 'es' : ''} from the agent did not exist and were not stored.`, detail: out.dropped.map((d) => `${d.url}: ${d.why}`).join('\n') })
   }

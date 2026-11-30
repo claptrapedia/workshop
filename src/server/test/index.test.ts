@@ -97,7 +97,11 @@ describe('where Find pages gets its addresses', () => {
     find.setPageCheck(async () => ({ ok: true, why: 'stub' }))
     find.setTalkCheck(async () => null)
     stub.reply('find.json', { pages: [{ url: 'https://borderlands.fandom.com/wiki/Machine_Gun_(Title)', why: 'overview of the titles' }] })
+    assert.equal(lib.findRow(havoc.id)!.found, false)
     const out = await find.findPages(havoc.id)
+    assert.equal(lib.findRow(havoc.id)!.found, true, 'a finished Find pages marks the row found')
+    const smgs = lib.groupTree().find((g) => g.key === 'weapon')!.children.find((c) => c.key === `weapon/${havoc.subtype}`)!
+    assert.ok(smgs.found >= 1)
     assert.ok(out.stored.includes('https://borderlands.fandom.com/wiki/Havoc'))
     assert.ok(out.stored.includes('https://borderlands.fandom.com/wiki/Machine_Gun_(Title)'))
     assert.ok(!out.stored.includes('https://borderlands.fandom.com/wiki/Massacre'), 'an unmatched candidate still needs the agent')

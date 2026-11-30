@@ -98,6 +98,7 @@ export function baseAsRow(key: string): Row | null {
     named: false,
     origin: '',
     status: 'not_started',
+    found: false,
     image: null,
     duplicates: [],
     removed: false,

@@ -98,6 +98,9 @@ function Row({ row, current, onDuplicate, onStart }: { row: ListRow; current: bo
   )
 }
 
+/** Find pages has finished: blue, the first step. */
+const FOUND = '#2E9BFF'
+
 function GroupHeader({ node, depth, open, onToggle, onStart, onRun, onFind }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onStart?: () => void; onRun?: () => void; onFind?: () => void }) {
   return (
     <Box id={`group-${node.key}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: '1px solid rgba(35,41,52,0.5)', px: 1.5, py: 1.25, pl: depth ? 3 : 1.5, bgcolor: depth === 0 ? 'rgba(255,255,255,0.025)' : 'transparent' }}>
@@ -108,11 +111,13 @@ function GroupHeader({ node, depth, open, onToggle, onStart, onRun, onFind }: { 
           {node.label}
         </Box>
         <Box component="span" className="tnum" sx={{ flexShrink: 0, fontFamily: MONO, fontSize: 13 }}>
-          <Box component="span" sx={{ color: C.signal }}>{node.done}</Box>
+          <Box component="span" sx={{ color: FOUND }} title="Find pages has finished for these">{node.found}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.amber }}>{node.attention}</Box>
+          <Box component="span" sx={{ color: C.signal }} title="Exported">{node.done}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.mutedFg }}>{node.total}</Box>
+          <Box component="span" sx={{ color: C.amber }} title="Needs attention">{node.attention}</Box>
+          <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
+          <Box component="span" sx={{ color: C.mutedFg }} title="Total">{node.total}</Box>
         </Box>
       </Box>
       {onFind && (
@@ -384,7 +389,7 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker="done / needs attention / total" accent={C.primary} dense actions={<Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box>}>
         {visibleTop.map((node) => {
           const isOpen = filtering ? open[node.key] !== false : !!open[node.key]
           return (

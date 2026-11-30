@@ -69,6 +69,8 @@ export type ListRow = {
   named: boolean
   origin: string
   status: Status
+  /** Find pages has run to the end for this row. */
+  found: boolean
   image: string | null
   duplicates: { id: string; name: string; group: string; groupLabel: string }[]
   removed: boolean
@@ -85,6 +87,7 @@ export type GroupNode = {
   characterId: string | null
   family: string | null
   total: number
+  found: number
   done: number
   attention: number
   children: GroupNode[]

@@ -186,6 +186,10 @@ export function getDb(): DatabaseSync {
   db.exec(SCHEMA)
   ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
   ensureColumns(db, 'sources', { checked_at: 'TEXT' })
+  // A completed Find pages, per candidate. The first time, a candidate the agent already found pages for counts as found.
+  const hadFinds = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finds'").get()
+  db.exec('CREATE TABLE IF NOT EXISTS finds (candidate_id TEXT PRIMARY KEY, found_at TEXT NOT NULL, pages INTEGER NOT NULL)')
+  if (!hadFinds) db.exec("INSERT OR IGNORE INTO finds SELECT candidate_id, MIN(added_at), COUNT(*) FROM sources WHERE added_by = 'agent' GROUP BY candidate_id")
   ensureColumns(db, 'captures', { card_src: 'TEXT', card_file: 'TEXT', card_hash: 'TEXT', card_reading: 'TEXT' })
   return db
 }
