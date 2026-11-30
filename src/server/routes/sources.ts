@@ -4,6 +4,8 @@ import { HttpError, sendFile, type Router } from '../http.ts'
 import { now, run } from '../store/db.ts'
 import { CaptureCheck, SITE_LABEL, captureSummary as summary, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf, captureCard, cardDir } from '../sources/captures.ts'
 import { invalidate, log, task } from '../work.ts'
+import { findRow } from '../library.ts'
+import { pickWithReport } from '../research/source-images.ts'
 
 export function setAttention(candidateId: string, step: string, message: string, detail: string | null): void {
   run(
@@ -31,6 +33,8 @@ export async function fetchWithReport(url: string, owner: { candidateId?: string
     log({ level: 'success', action: 'fetch', candidate_id: owner.candidateId ?? null, message })
     if (owner.candidateId) clearAttention(owner.candidateId, 'capture')
     invalidate('sources', 'candidate', 'proofs', 'list', 'groups')
+    // The pictures on the page that show this row are saved for the operator to vet.
+    if (owner.candidateId) await pickWithReport(owner.candidateId, url, owner.name)
     return { ok: true, factsChanged: result.factsChanged, message }
   } catch (error) {
     const check = error instanceof CaptureCheck
@@ -123,6 +127,8 @@ export function sourceRoutes(router: Router): void {
       void captureCard(saved.ticket.url, String(body.html ?? ''))
         .then((card) => card && invalidate('sources', 'candidate'))
         .catch((error: Error) => log({ level: 'warning', action: 'extension', message: `The card image on ${saved.ticket.url} was not saved. ${error.message}` }))
+      const ownerRow = findRow(saved.ticket.owner)
+      if (ownerRow) void pickWithReport(ownerRow.id, saved.ticket.url, ownerRow.name)
       if (saved.factsChanged) void followFactsChange(saved.ticket.url)
       return { ok: true, url: saved.ticket.url, owner: saved.ticket.owner, factsChanged: saved.factsChanged }
     } catch (error) {

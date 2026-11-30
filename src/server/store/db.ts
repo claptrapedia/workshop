@@ -191,6 +191,11 @@ export function getDb(): DatabaseSync {
   db.exec('CREATE TABLE IF NOT EXISTS finds (candidate_id TEXT PRIMARY KEY, found_at TEXT NOT NULL, pages INTEGER NOT NULL)')
   if (!hadFinds) db.exec("INSERT OR IGNORE INTO finds SELECT candidate_id, MIN(added_at), COUNT(*) FROM sources WHERE added_by = 'agent' GROUP BY candidate_id")
   ensureColumns(db, 'captures', { card_src: 'TEXT', card_file: 'TEXT', card_hash: 'TEXT', card_reading: 'TEXT' })
+  // Source images: every picture the agent judged for a row. kept (saved, or picked but not downloaded), passed, or deleted by the operator.
+  db.exec(`CREATE TABLE IF NOT EXISTS source_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL, page_url TEXT NOT NULL, src TEXT NOT NULL, alt TEXT,
+    verdict TEXT NOT NULL, why TEXT, model TEXT, file TEXT, hash TEXT, width INTEGER, height INTEGER, error TEXT, added_at TEXT NOT NULL,
+    UNIQUE (candidate_id, src))`)
   return db
 }
 

@@ -100,3 +100,30 @@ export async function cardPng(src: string): Promise<Buffer> {
     await context.close().catch(() => {})
   }
 }
+
+/**
+ * Any image as PNG at its own size, keeping transparency. The bytes are drawn from a data URL,
+ * so Chromium makes no request of its own; it only decodes WebP and AVIF, which the agents and
+ * most tools cannot open.
+ */
+export async function toPng(bytes: Buffer, mime: string): Promise<{ png: Buffer; width: number; height: number }> {
+  const b = await getBrowser()
+  const context = await b.newContext({ viewport: { width: 800, height: 800 }, deviceScaleFactor: 1 })
+  const page = await context.newPage()
+  try {
+    await page.setContent(`<!doctype html><html><body style="margin:0;background:transparent"><img id="i" src="data:${mime};base64,${bytes.toString('base64')}"></body></html>`)
+    const size = await page
+      .waitForFunction(() => {
+        const img = document.getElementById('i') as HTMLImageElement | null
+        return img && img.complete && img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null
+      }, undefined, { timeout: 30_000 })
+      .then((h) => h.jsonValue() as Promise<{ w: number; h: number }>)
+      .catch(() => null)
+    if (!size) throw new Error('The image did not decode.')
+    await page.setViewportSize({ width: Math.min(size.w, 4000), height: Math.min(size.h, 4000) })
+    const png = await page.locator('#i').screenshot({ type: 'png', omitBackground: true })
+    return { png, width: size.w, height: size.h }
+  } finally {
+    await context.close().catch(() => {})
+  }
+}

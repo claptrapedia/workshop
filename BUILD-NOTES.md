@@ -181,3 +181,11 @@ The Library's Find pages / Run / Start from here (and From here on a row, and Fi
 - **Queue** (`job: 'queue'`) adds approved drafts not already queued at their revision. Approval stays per item.
 
 **Redo** replaces Refetch: the phases do done rows again (Draft refetches every kept page), Check for updates refetches unchanged pages, and the toggle switches itself off once a run starts. Skipped rows are counted when the run starts, and the start and finish lines in the log say why they were skipped. `full` stays for the item page's Run and Catalogue's Write the long text.
+
+## Source images
+
+After a page is fetched for a row (Fetch, Fetch all, Draft's fetches, or an extension capture), `research/source-images.ts` collects the page's content pictures: the wiki's own uploads (as the original file, not the thumbnail) and LootLemon's `img.lootlemon.com/dynamic/` images, without icons, badges, backgrounds, the item card, video thumbnails, tiny images or other hosts. The agent looks at PNG previews and keeps the ones that show the row. They are saved as PNG (a PNG byte for byte; WebP and AVIF decoded by Chromium from a data URL, transparency kept) to `src/data/img/_workshop-sources/<type>/<subtype>/<slug>.png`, with `-2`, `-3` for further pictures. Everything in that folder but its README is gitignored, the card-art scan skips it, and Reset app empties it.
+
+The `source_images` table records every judged picture per row: kept, passed (left out by the agent) or deleted (the trash can removes the file). A picture is never asked about twice, so a later fetch only looks at new ones and a deleted picture does not come back. The References pane shows each page's kept pictures as a strip of thumbnails with a trash can, and a viewer with the file path, size, the agent's reason and links to the original and the page. The image button in the pane's header chooses again from pages already fetched, without fetching.
+
+The wiki's image host is behind a Cloudflare challenge that refuses automated downloads, from Node and from the app's Chromium alike. The workshop does not try to get round it: a wiki picture the agent picks (judged from its file name, alt text and place on the page) is recorded as "not saved" with the reason. LootLemon pictures download normally.
