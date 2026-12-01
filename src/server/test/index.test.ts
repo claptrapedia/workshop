@@ -100,8 +100,19 @@ describe('where Find pages gets its addresses', () => {
 
   test('the link hop stores only links the agent kept and that were really on the pages', async () => {
     stub.reply('other.txt', { keep: [{ url: 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)/Mechanics', why: 'mechanics subpage' }, { url: 'https://borderlands.fandom.com/wiki/Invented_Page', why: 'made up' }] })
+    find.setPageCheck(async () => ({ ok: true, why: 'stub' }))
     const added = await find.findLinkedPages(hellfire)
     assert.deepEqual(added, ['https://borderlands.fandom.com/wiki/Hellfire_(Borderlands)/Mechanics'])
+  })
+
+  test('the link hop leaves out a linked page for another game', async () => {
+    const BL2 = 'https://borderlands.fandom.com/wiki/Hellfire_(Borderlands_2)'
+    stub.reply('other.txt', { keep: [{ url: BL2, why: 'the BL2 one' }] })
+    const checked: string[] = []
+    find.setPageCheck(async (url) => (checked.push(url), url === BL2 ? { ok: false, why: 'a Borderlands 2 page, not Borderlands 1' } : { ok: true, why: 'stub' }))
+    assert.deepEqual(await find.findLinkedPages(hellfire), [])
+    assert.deepEqual(checked, [BL2], 'it was a link on the page, and the game check dropped it')
+    find.setPageCheck(async () => ({ ok: true, why: 'stub' }))
   })
 
   test("a wiki page whose infobox gives the row's own game part is described to the agent and marked a match", () => {
