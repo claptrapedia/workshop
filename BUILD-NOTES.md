@@ -204,3 +204,9 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - An enemy matches `borderlands/enemies/<family>/<slug>.png`, the family slugged from the extract (`Bandits` is `bandits`, `CrabWorms` is `crabworms`). No family, no match: the family folder is never dropped. The operator can point the row at another file with Change image, as for an item.
 - The plan writes the `card` row only when the row has a file, with the site path (`…/bone-head.webp`). Export and the automatic update convert it to WebP in `site/public/img` like an item card.
 - Enemies show their card in the Library, on their page, and in Without an image.
+
+## Keyword search
+
+- A row's page has a ready-made Google search, `"Mortar" Borderlands 1 rocket launcher` (`shared/web-search.ts`): the name in quotes, the game, and what kind of thing it is.
+- It shows in Needs attention when the failed step is Find pages, and in References while the row has no pages.
+- The query opens Google in a new tab, with Copy. Narrower links: the wiki only, LootLemon only, Google Images, and the extract name when it differs from the row's name.

@@ -11,6 +11,7 @@ import { StatusTag } from './Library.tsx'
 import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLabel, subtypeLabel, takesCardImage } from '../../shared/vocab.ts'
 import type { CandidateDetail, RawRecord } from '../../shared/types.ts'
 import { ItemWork } from './ItemWork.tsx'
+import { WebSearch } from '../ui/web-search.tsx'
 
 function useCandidate(id: string) {
   return useQuery({ queryKey: [...KEYS.candidate, id], queryFn: () => get<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`) })
@@ -215,6 +216,7 @@ export function AttentionPanel({ item }: { item: CandidateDetail }) {
           <Box sx={{ mt: 0.5, fontFamily: MONO, fontSize: 14, color: C.mutedFg }}>{new Date(item.attention.at).toLocaleString('en-GB')}</Box>
         </Box>
       </Box>
+      {item.attention.step === 'find' && <WebSearch row={item} />}
       <Box sx={{ fontSize: 15, color: C.foreground }}>{item.attention.message}</Box>
       {item.attention.detail && <OutputBlock label={`${item.name} · full output`} text={item.attention.detail} maxHeight={420} onCopy={() => report('success', `${item.name} error output copied.`)} />}
     </Panel>

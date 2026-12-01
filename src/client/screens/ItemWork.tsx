@@ -10,6 +10,7 @@ import { C, ELEMENT, MONO, RARITY } from '../theme.ts'
 import { Chip, DataChip, Empty, Kicker, MonoButton, Panel, TextAction } from '../ui/kit.tsx'
 import { CardView, SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
 import { SourceImageStrip, type SourceImage } from '../ui/source-images.tsx'
+import { WebSearch } from '../ui/web-search.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
 
@@ -375,7 +376,10 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
           ))}
         </Box>
       ) : (
-        <Empty title="No pages found yet." hint="Find pages stores the URLs" />
+        <>
+          <Empty title="No pages found yet." hint="Find pages stores the URLs" />
+          <WebSearch row={item} hint="Search by hand, then paste a page that is about it below to add it." />
+        </>
       )}
       <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); if (adding.trim()) void act(() => post(`/api/candidates/${enc(item.id)}/sources`, { url: adding.trim() })).then(() => setAdding('')) }} sx={{ display: 'flex', gap: 1 }}>
         <InputBase value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add a page by URL" sx={{ flex: 1, height: 32, px: 1, fontSize: 14, border: '1px solid rgba(35,41,52,0.7)' }} />
