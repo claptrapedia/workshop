@@ -113,6 +113,16 @@ describe('source images', () => {
     assert.equal((await si.pickImages(boneHead, LOOTLEMON)).checked, 0, 'a deleted picture is not fetched again')
   })
 
+  test('a deleted picture can be restored: it is kept again and downloaded straight away', async () => {
+    const before = si.deletedSourceImages(boneHead)
+    assert.ok(before.length >= 1, 'the picture deleted above is listed')
+    const out = await si.restoreSourceImage(before[0]!.id)
+    assert.equal(out.saved, true)
+    assert.ok(!si.deletedSourceImages(boneHead).some((d) => d.id === before[0]!.id))
+    const back = si.sourceImages(boneHead).find((i) => i.id === before[0]!.id)!
+    assert.ok(back.url && back.file, 'saved to disk again')
+  })
+
   test('Reset empties the folder but keeps the README', () => {
     const root = si.sourceRoot()
     fs.mkdirSync(path.join(root, 'enemies'), { recursive: true })

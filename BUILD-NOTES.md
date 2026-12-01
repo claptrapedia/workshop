@@ -231,3 +231,4 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - The rail and the Library Groups panel collapse one level per click, deepest first (ui/tree-collapse.ts). There is no Expand: once everything is closed the button is disabled.
 - The Library keeps its scroll position (sessionStorage `library.scroll`) and puts it back on return, so ← Library on an item lands where you left. A rail group pick and Current scroll to their own place instead.
 - Source images download with the page as the referer, over a plain https request: the wiki image host blocks requests with no referer, and blocks Node fetch even with one. Look again (the image button in References) first retries pictures that were picked but not downloaded.
+- Deleted source images are listed under each page's strip ("show N deleted") with Restore: the picture is kept again and downloaded straight away.

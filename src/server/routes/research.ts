@@ -8,7 +8,7 @@ import { findPages } from '../research/find.ts'
 import { NoEvidence, writeDraft } from '../research/write.ts'
 import { DraftLocked, approveDraft, editDraft, getDraft, unapproveDraft } from '../research/drafts.ts'
 import { clearAttention, fetchWithReport, setAttention } from './sources.ts'
-import { deleteSourceImage, pickWithReport, sourceImages } from '../research/source-images.ts'
+import { deleteSourceImage, deletedSourceImages, pickWithReport, restoreSourceImage, sourceImages } from '../research/source-images.ts'
 import { invalidate, log, task } from '../work.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
@@ -108,7 +108,7 @@ export function researchRoutes(router: Router): void {
   router.get('/api/candidates/:id/sources', (ctx) => {
     const r = row(ctx.params.id!)
     const scopes = scopesOf(r, getDraft(r.id)?.data ?? null)
-    return { ...sourcesView(r.id, scopes), scopes, images: sourceImages(r.id) }
+    return { ...sourcesView(r.id, scopes), scopes, images: sourceImages(r.id), deletedImages: deletedSourceImages(r.id) }
   })
 
   // Look again: choose source images from every fetched page of this row, without fetching.
@@ -120,6 +120,14 @@ export function researchRoutes(router: Router): void {
       invalidate('sources', 'candidate')
       return { pages: urls.length }
     })
+  })
+
+  router.post('/api/source-images/:id/restore', async (ctx) => {
+    const out = await restoreSourceImage(Number(ctx.params.id))
+    const name = findRow(out.candidateId)?.name ?? out.candidateId
+    log({ level: out.saved ? 'success' : 'warning', action: 'images', candidate_id: out.candidateId, message: out.saved ? `${name} · source image restored and saved.` : `${name} · source image restored, but not downloaded. ${out.error ?? ''}`.trim() })
+    invalidate('sources', 'candidate')
+    return out
   })
 
   router.post('/api/source-images/:id/delete', (ctx) => {

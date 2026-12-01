@@ -228,25 +228,47 @@ ${cands.map((c, i) => `${i + 1}. ${c.file ? `file ${c.file}` : '(could not be lo
 Reply with JSON only: {"keep": [{"n": 1, "why": "one short line"}]}`
 }
 
+/** Downloads one kept picture that has no file yet. True when it is saved now; a failure is written as its error. */
+async function downloadKept(row: Row, r: ImageRow): Promise<boolean> {
+  try {
+    const got = await pngOf(r.src, r.page_url)
+    const folder = folderFor(row)
+    const dir = path.join(sourceRoot(), folder)
+    fs.mkdirSync(dir, { recursive: true })
+    const name = freeName(dir, slugify(row.name) || 'image')
+    fs.writeFileSync(path.join(dir, name), got.png)
+    run(`UPDATE source_images SET file = ?, hash = ?, width = ?, height = ?, error = NULL WHERE id = ?`, `${folder}/${name}`, crypto.createHash('sha256').update(got.png).digest('hex'), got.width, got.height, r.id)
+    return true
+  } catch (e) {
+    run(`UPDATE source_images SET error = ? WHERE id = ?`, `Not downloaded: ${(e as Error).message}.`, r.id)
+    return false
+  }
+}
+
 /** Downloads the kept pictures of a row on one page that have no file yet. Returns how many now have one. */
 async function retryPending(row: Row, candidateId: string, pageUrl: string): Promise<number> {
   const pending = all<ImageRow>(`SELECT * FROM source_images WHERE candidate_id = ? AND page_url = ? AND verdict = 'kept' AND file IS NULL`, candidateId, pageUrl)
   let saved = 0
-  for (const r of pending) {
-    try {
-      const got = await pngOf(r.src, pageUrl)
-      const folder = folderFor(row)
-      const dir = path.join(sourceRoot(), folder)
-      fs.mkdirSync(dir, { recursive: true })
-      const name = freeName(dir, slugify(row.name) || 'image')
-      fs.writeFileSync(path.join(dir, name), got.png)
-      run(`UPDATE source_images SET file = ?, hash = ?, width = ?, height = ?, error = NULL WHERE id = ?`, `${folder}/${name}`, crypto.createHash('sha256').update(got.png).digest('hex'), got.width, got.height, r.id)
-      saved++
-    } catch (e) {
-      run(`UPDATE source_images SET error = ? WHERE id = ?`, `Not downloaded: ${(e as Error).message}.`, r.id)
-    }
-  }
+  for (const r of pending) if (await downloadKept(row, r)) saved++
   return saved
+}
+
+export type DeletedImage = { id: number; pageUrl: string; src: string; alt: string | null; why: string | null }
+
+/** Pictures the operator deleted from a row. They are not asked about again unless restored. */
+export function deletedSourceImages(candidateId: string): DeletedImage[] {
+  return all<ImageRow>(`SELECT * FROM source_images WHERE candidate_id = ? AND verdict = 'deleted' ORDER BY id`, candidateId).map((r) => ({ id: r.id, pageUrl: r.page_url, src: r.src, alt: r.alt, why: r.why }))
+}
+
+/** Restore: a deleted picture is kept again and downloaded straight away. */
+export async function restoreSourceImage(id: number): Promise<{ candidateId: string; saved: boolean; error: string | null }> {
+  const r = one<ImageRow>('SELECT * FROM source_images WHERE id = ?', id)
+  if (!r) throw new Error(`There is no source image ${id}.`)
+  const row = findRow(r.candidate_id)
+  if (!row) throw new Error(`There is no candidate ${r.candidate_id}.`)
+  run(`UPDATE source_images SET verdict = 'kept', file = NULL, hash = NULL, error = NULL WHERE id = ?`, id)
+  const saved = await downloadKept(row, { ...r, verdict: 'kept', file: null })
+  return { candidateId: r.candidate_id, saved, error: saved ? null : (one<{ error: string | null }>('SELECT error FROM source_images WHERE id = ?', id)?.error ?? null) }
 }
 
 export type PickResult = { kept: number; pending: number; passed: number; checked: number }
