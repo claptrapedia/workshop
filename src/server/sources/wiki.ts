@@ -69,6 +69,39 @@ export async function wikiCategories(title: string): Promise<string[]> {
   return article !== title ? get(article) : own
 }
 
+/**
+ * Categories of many pages at once (50 a request), keyed by the title asked for, following
+ * redirects. A title the wiki does not have is left out of the map.
+ */
+export async function wikiCategoriesMany(titles: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  const list = [...new Set(titles)]
+  for (let i = 0; i < list.length; i += 50) {
+    const batch = list.slice(i, i + 50)
+    const cats = new Map<string, string[]>()
+    let cont: Record<string, string> = {}
+    // Categories come back in pages of 500 across the batch; follow clcontinue until done.
+    for (let guard = 0; guard < 20; guard++) {
+      const data = await api<{ continue?: Record<string, string>; query: { redirects?: { from: string; to: string }[]; normalized?: { from: string; to: string }[]; pages: { title: string; missing?: boolean; categories?: { title: string }[] }[] } }>({ action: 'query', prop: 'categories', titles: batch.join('|'), cllimit: 'max', redirects: '1', ...cont })
+      const q = data.query
+      for (const p of q.pages) {
+        if (p.missing) continue
+        cats.set(p.title, [...(cats.get(p.title) ?? []), ...(p.categories ?? []).map((c) => c.title)])
+      }
+      const norm = new Map((q.normalized ?? []).map((n) => [n.from, n.to]))
+      const redir = new Map((q.redirects ?? []).map((r) => [r.from, r.to]))
+      for (const t of batch) {
+        const n = norm.get(t) ?? t
+        const final = redir.get(n) ?? n
+        if (cats.has(final)) out.set(t, cats.get(final)!)
+      }
+      if (!data.continue?.clcontinue) break
+      cont = data.continue
+    }
+  }
+  return out
+}
+
 export type WikiPage = {
   title: string
   revid: number

@@ -64,7 +64,9 @@ describe('where Find pages gets its addresses', () => {
       'https://www.lootlemon.com/loot-source/bone-head-3': 'Bone Head 3.0 • BL2 – Mini-Boss | Lootlemon',
     }
     idx.setLootlemonTitle(async (u) => titles[u] ?? null)
-    const kept = await idx.checkLootlemonGames(hits)
+    const checked = await idx.checkLootlemonGames(hits)
+    assert.match(checked.find((c) => c.url.endsWith('bone-head-3'))!.dropped!, /BL2 page, not Borderlands 1/, 'the Borderlands 2 page is marked dropped, with the reason')
+    const kept = checked.filter((c) => !c.dropped)
     assert.equal(kept.length, 1, 'the Borderlands 2 page is dropped')
     assert.equal(kept[0]!.url, 'https://www.lootlemon.com/loot-source/bone-head')
     assert.equal(kept[0]!.note, 'page title: Bone Head • BL1 – Unique Enemy')

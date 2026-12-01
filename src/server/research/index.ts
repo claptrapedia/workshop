@@ -2,10 +2,11 @@ import { parse } from 'node-html-parser'
 import { metaGet, metaSet } from '../store/db.ts'
 import { capturesFor } from '../sources/captures.ts'
 import { normaliseUrl } from '../sources/captures.ts'
-import { WIKI_HOST, wikiPreviews, wikiSearch, wikiSubpages, wikiTitle, wikiUrl, type WikiPreview } from '../sources/wiki.ts'
+import { WIKI_HOST, wikiCategoriesMany, wikiPreviews, wikiSearch, wikiSubpages, wikiTitle, wikiUrl, type WikiPreview } from '../sources/wiki.ts'
 import { activeUrls, sourceRows } from './sources.ts'
 import { one } from '../store/db.ts'
 import { slugify } from '../../shared/vocab.ts'
+import { namesBl1, wikiGame } from '../sources/game-check.ts'
 import type { Row } from '../library.ts'
 
 /**
@@ -23,6 +24,8 @@ export type PageCandidate = {
   match?: string
   /** A LootLemon address that does not say which game it is for (enemy and location pages); its title is checked before it is offered. */
   checkGame?: boolean
+  /** Set when the page is left out before the agent sees it, with the reason: another game's page, or a plain title with a Borderlands 1 twin. */
+  dropped?: string
 }
 
 const SITEMAP = 'https://www.lootlemon.com/sitemap.xml'
@@ -120,7 +123,7 @@ export async function checkLootlemonGames(candidates: PageCandidate[]): Promise<
       const { checkGame: _, ...rest } = c
       if (!title) return { ...rest, note: 'the address does not say which game; check the page is Borderlands 1' }
       const game = lootlemonTitleGame(title)
-      if (game && game !== 'BL1') return null
+      if (game && game !== 'BL1') return { ...rest, title, dropped: `a ${game} page, not Borderlands 1 (its title: ${title.replace(/\s*\|\s*Lootlemon$/i, '')})` }
       return { ...rest, title, note: `page title: ${title.replace(/\s*\|\s*Lootlemon$/i, '')}` }
     }),
   )
@@ -208,9 +211,54 @@ export async function pageCandidates(id: string, row: Row): Promise<PageCandidat
   const rejected = new Set(sourceRows(id).filter((s) => s.state === 'rejected').map((s) => s.url))
   const all = [...(await checkLootlemonGames(matchLootlemon(row, await lootlemonUrls()))), ...(await wikiCandidates(row)), ...linkCandidates(id, row)]
   const seen = new Set<string>()
-  return all.filter((c) => {
+  const unique = all.filter((c) => {
     if (rejected.has(c.url) || seen.has(c.url)) return false
     seen.add(c.url)
     return true
+  })
+  return checkWikiGames(unique)
+}
+
+/** A plain wiki title and its Borderlands 1 twin: Badass Psycho and Badass Psycho (Borderlands). */
+const twinOf = (title: string) => (/\(.*\)$/.test(title) || title.includes(':') || title.includes('/') ? null : `${title} (Borderlands)`)
+
+/**
+ * Wiki candidates are checked before the agent sees them. A plain title with a "(Borderlands)"
+ * twin on the wiki gives way to the twin, unless its own categories name Borderlands 1. Then a
+ * page whose categories put it only in another game is marked dropped.
+ * A Talk page or a subpage is judged by its article. A matched page is never dropped.
+ */
+let categoriesOf: (titles: string[]) => Promise<Map<string, string[]>> = wikiCategoriesMany
+/** Tests replace the wiki category lookup so they do not touch the network. */
+export function setWikiCategories(fn: typeof categoriesOf): void {
+  categoriesOf = fn
+}
+
+export async function checkWikiGames(candidates: PageCandidate[]): Promise<PageCandidate[]> {
+  const titled = candidates.map((c) => ({ c, title: c.dropped ? null : wikiTitle(c.url) }))
+  const article = (t: string) => t.replace(/^Talk:/i, '').split('/')[0]!
+  const asked = titled.flatMap(({ title }) => (title ? [title, article(title), twinOf(title)].filter((t): t is string => !!t) : []))
+  if (!asked.length) return candidates
+  let cats: Map<string, string[]>
+  try {
+    cats = await categoriesOf(asked)
+  } catch {
+    return candidates // the wiki API is down: offer them all, and the check on store still applies
+  }
+  const offered = new Set(titled.map(({ title }) => title).filter(Boolean))
+  return titled.map(({ c, title }) => {
+    if (!title || c.match) return c
+    const own = cats.get(title)?.length ? cats.get(title)! : (cats.get(article(title)) ?? [])
+    // The Borderlands 1 twin first: a plain page that does not name Borderlands 1 gives way to it.
+    const twin = twinOf(title)
+    if (twin && cats.has(twin) && !namesBl1(own)) {
+      if (!offered.has(twin)) {
+        offered.add(twin)
+        return { ...c, url: wikiUrl(twin), title: twin, from: 'wiki title', note: `the Borderlands 1 page; ${title} is the general or later-game page` }
+      }
+      return { ...c, dropped: `the wiki has a Borderlands 1 page for it, ${twin}, and this page does not name Borderlands 1` }
+    }
+    const game = wikiGame(own)
+    return game.ok ? c : { ...c, dropped: game.why }
   })
 }

@@ -25,6 +25,11 @@ function isBl1(category: string): boolean {
   return /\bBorderlands\b(?!\s*(\d|:|Legends|-?\s*The Pre))/i.test(category) && !/Tales from the Borderlands/i.test(category)
 }
 
+/** True when any category names Borderlands 1 or one of its DLCs. */
+export function namesBl1(categories: string[]): boolean {
+  return categories.map((c) => c.replace(/^Category:/, '')).filter((c) => !HOUSEKEEPING.test(c)).some(isBl1)
+}
+
 export type GameVerdict = { ok: true } | { ok: false; why: string }
 
 /** Wiki categories: kept when any names Borderlands 1, refused when the only games named are others. Unknown is kept. */

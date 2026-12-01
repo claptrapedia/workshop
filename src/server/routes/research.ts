@@ -51,19 +51,31 @@ function convertedText(o: LibraryOutcome, except?: string): string {
   return others.length ? ` ${rowsWord(others.length)} that had it as their own page link to it now (${names(others)}).` : ''
 }
 
+/** The pages Find pages left out, as lines the Needs attention panel lists: "  <url> · <why>" under a heading. */
+function droppedText(dropped: { url: string; why: string; before?: boolean }[]): string | null {
+  const before = dropped.filter((d) => d.before)
+  const after = dropped.filter((d) => !d.before)
+  const parts: string[] = []
+  if (before.length) parts.push(`Left out before the agent saw them:\n${before.map((d) => `  ${d.url} · ${d.why}`).join('\n')}`)
+  if (after.length) parts.push(`Returned by the agent, refused by the check:\n${after.map((d) => `  ${d.url} · ${d.why}`).join('\n')}`)
+  return parts.join('\n\n') || null
+}
+
 /** Find pages for one candidate, with the log line and Needs attention when nothing was found. */
 export async function findWithReport(id: string): Promise<{ ok: boolean; stored: number; message: string; hard?: Error }> {
   const r = row(id)
   try {
     const out = await findPages(id)
-    const message = `${r.name} · finding pages · ${out.stored.length} URL${out.stored.length === 1 ? '' : 's'} stored${out.rejected.length ? `, ${out.rejected.length} rejected earlier and left out` : ''}${out.shared.length ? `, ${out.shared.length} already in the page library` : ''} (${AGENTS[out.agent as 'claude'].label}, ${out.model}).`
+    const left = droppedText(out.dropped)
+    const otherGames = out.dropped.filter((d) => /not Borderlands 1|Borderlands 1 page for it/.test(d.why)).length
+    const message = `${r.name} · finding pages · ${out.stored.length} URL${out.stored.length === 1 ? '' : 's'} stored${out.rejected.length ? `, ${out.rejected.length} rejected earlier and left out` : ''}${out.shared.length ? `, ${out.shared.length} already in the page library` : ''}${out.dropped.length ? `, ${out.dropped.length} left out (${otherGames ? `${otherGames} for another game` : 'see the detail'})` : ''} (${AGENTS[out.agent as 'claude'].label}, ${out.model}).`
     if (!out.stored.length && !out.shared.length) {
-      const why = `No page was found for ${r.name}.${out.noneReason ? ` The agent said: ${out.noneReason}` : ''}`
-      setAttention(id, 'find', why, out.dropped.map((d) => `${d.url}: ${d.why}`).join('\n') || null)
-      log({ level: 'warning', action: 'find', candidate_id: id, message: why })
+      const why = `No page was found for ${r.name}.${otherGames ? ` ${otherGames} page${otherGames === 1 ? ' was' : 's were'} found for another game and left out, so it may only exist outside Borderlands 1.` : ''}${out.noneReason ? ` The agent said: ${out.noneReason}` : ''}`
+      setAttention(id, 'find', why, left)
+      log({ level: 'warning', action: 'find', candidate_id: id, message: why, detail: left })
     } else {
       clearAttention(id, 'find')
-      log({ level: 'success', action: 'find', candidate_id: id, message })
+      log({ level: 'success', action: 'find', candidate_id: id, message, detail: left })
     }
     invalidate('sources', 'candidate', 'list', 'groups')
     return { ok: true, stored: out.stored.length, message }

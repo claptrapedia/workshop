@@ -4,7 +4,7 @@ import { normaliseUrl, siteOf } from '../sources/captures.ts'
 import { cardTalkPage, wikiCategories, wikiRevision, wikiTitle } from '../sources/wiki.ts'
 import { lootlemonGame, wikiGame } from '../sources/game-check.ts'
 import { linkCandidates, pageCandidates, type PageCandidate } from './index.ts'
-import { addSource, scopesOf, sourceRows } from './sources.ts'
+import { addSource, matchingLibrary, scopesOf, sourceRows } from './sources.ts'
 import { describeRow } from './evidence.ts'
 import { getDraft } from './drafts.ts'
 import { log } from '../work.ts'
@@ -48,7 +48,8 @@ function kindHint(row: Row): string {
   }
 }
 
-export function findPrompt(row: Row, rejected: string[], existing: string[], candidates: PageCandidate[] = []): string {
+export function findPrompt(row: Row, rejected: string[], existing: string[], candidates: PageCandidate[] = [], library: { url: string; label: string }[] = []): string {
+  candidates = candidates.filter((c) => !c.dropped)
   return `You are researching one entry for Claptrapedia, a catalogue of Borderlands 1 (Game of the Year Enhanced, including the four DLCs).
 
 Find the pages on LootLemon (www.lootlemon.com) and on the Borderlands Wiki on Fandom (borderlands.fandom.com) that describe this ${kindHint(row)} in Borderlands 1.
@@ -68,7 +69,7 @@ ${row.group === 'base' || row.group === 'manufacturer' || row.group === 'charact
 - A candidate marked MATCH identifies this exact entity (for example its infobox names this entity's game part). Keep it.
 - Leave out a page that only mentions the entity in passing, a list of many things, a page for another game, and a page about something else with a similar name.
 - LootLemon also has pages for named enemies and bosses and for quest rewards (www.lootlemon.com/loot-source/...) and for places (www.lootlemon.com/location/...). Those addresses do not end in -bl1 and are shared by every game, so check the page is the Borderlands 1 one (its title says BL1). Keep a named enemy's, mission's or place's LootLemon page alongside its wiki page.
-${rejected.length ? `- The operator rejected these for this entity. Do not return them:\n${rejected.map((u) => `  - ${u}`).join('\n')}\n` : ''}${existing.length ? `- Already stored (you may return them again):\n${existing.map((u) => `  - ${u}`).join('\n')}\n` : ''}
+${rejected.length ? `- The operator rejected these for this entity. Do not return them:\n${rejected.map((u) => `  - ${u}`).join('\n')}\n` : ''}${existing.length ? `- Already stored (you may return them again):\n${existing.map((u) => `  - ${u}`).join('\n')}\n` : ''}${library.length ? `- This entity already gets these pages from the page library, so the draft reads them anyway. Do not look for them or return them; spend the search on this entity's own pages:\n${library.map((l) => `  - ${l.url} (${l.label})`).join('\n')}\n` : ''}
 - Fandom often refuses automated page fetches (HTTP 402 or 403). That does not mean the page is missing: return a wiki address you saw in search results or in the list below, and the workshop checks it through the wiki's API.
 ${candidates.length ? `\nCANDIDATE PAGES (every address here exists: from LootLemon's sitemap, the wiki's own search and page index, or a link on a page already captured for this entity). Choose the ones about this entity; you may add others you find by searching.\n${candidates.map((c) => `- ${c.url} · ${c.from}${c.match ? ` · MATCH: ${c.match}` : ''}${c.note ? ` · ${c.note}` : ''}`).join('\n')}\n` : ''}
 Reply with JSON only, no prose around it:
@@ -121,7 +122,8 @@ export function setPageCheck(fn: typeof pageExists): void {
   check = fn
 }
 
-export type FindResult = { stored: string[]; rejected: string[]; shared: string[]; dropped: { url: string; why: string }[]; agent: string; model: string; noneReason: string | null }
+/** dropped: addresses left out, with why. before: left out of the list the agent saw; otherwise the agent returned it and the check refused it. */
+export type FindResult = { stored: string[]; rejected: string[]; shared: string[]; dropped: { url: string; why: string; before?: boolean }[]; agent: string; model: string; noneReason: string | null }
 
 export async function findPages(id: string): Promise<FindResult> {
   const row = findRow(id)
@@ -130,9 +132,10 @@ export async function findPages(id: string): Promise<FindResult> {
   const rejected = rows.filter((r) => r.state === 'rejected').map((r) => r.url)
   const existing = rows.filter((r) => r.state === 'active').map((r) => r.url)
   const candidates = await candidateSource(id, row)
-  const result = await runAgentJson({ prompt: findPrompt(row, rejected, existing, candidates), step: `finding pages for ${row.name}`, candidateId: id, web: true }, validate)
   const scopes = scopesOf(row, getDraft(id)?.data ?? null)
-  const out: FindResult = { stored: [], rejected: [], shared: [], dropped: [], agent: result.agent, model: result.model, noneReason: result.value.none_reason ?? null }
+  const library = matchingLibrary(scopes).map((m) => ({ url: m.url, label: m.direct ? 'linked to this entity' : `for ${m.label}` }))
+  const result = await runAgentJson({ prompt: findPrompt(row, rejected, existing, candidates, library), step: `finding pages for ${row.name}`, candidateId: id, web: true }, validate)
+  const out: FindResult = { stored: [], rejected: [], shared: [], dropped: candidates.filter((c) => c.dropped).map((c) => ({ url: c.url, why: c.dropped!, before: true })), agent: result.agent, model: result.model, noneReason: result.value.none_reason ?? null }
   for (const page of result.value.pages) {
     let url: string
     try {
