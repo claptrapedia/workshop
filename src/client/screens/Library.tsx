@@ -102,6 +102,8 @@ function Row({ row, current, onDuplicate, onPhase, redo }: { row: ListRow; curre
   )
 }
 
+const SCROLL_KEY = 'library.scroll'
+
 /** Find pages has finished: blue, the first step. */
 const FOUND = '#2E9BFF'
 
@@ -273,6 +275,37 @@ export default function Library() {
     const frame = requestAnimationFrame(() => document.getElementById(`group-${selected}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     return () => cancelAnimationFrame(frame)
   }, [selected])
+
+  // Back to where you were: the Library keeps its scroll position while you are on it, and a
+  // return to it (← Library on an item, or the Library tab) puts it back. A group picked in the
+  // rail and Current scroll to their own place instead.
+  useEffect(() => {
+    const main = document.getElementById('main-scroll')
+    if (!main) return
+    const save = () => {
+      try {
+        sessionStorage.setItem(SCROLL_KEY, String(Math.round(main.scrollTop)))
+      } catch {
+        /* storage blocked: the position is simply not kept */
+      }
+    }
+    main.addEventListener('scroll', save, { passive: true })
+    return () => main.removeEventListener('scroll', save)
+  }, [])
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current || !rows.length) return
+    restored.current = true
+    if (selected || focus) return
+    let top = 0
+    try {
+      top = Number(sessionStorage.getItem(SCROLL_KEY)) || 0
+    } catch {
+      /* nothing kept */
+    }
+    // After the app's own scroll-to-top for a new page.
+    if (top) requestAnimationFrame(() => document.getElementById('main-scroll')?.scrollTo({ top }))
+  }, [rows, selected, focus])
 
   // Current: clear the search and the filter, then scroll to the row the run is on.
   useEffect(() => {
