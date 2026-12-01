@@ -183,6 +183,15 @@ export function SnapshotsDialog({ mode, onClose }: { mode: 'view' | 'reinstate';
   const act = useAction()
   const file = useRef<HTMLInputElement>(null)
   const [confirming, setConfirming] = useState<SnapshotMeta | null>(null)
+  const [wiping, setWiping] = useState(false)
+  const [wipeText, setWipeText] = useState('')
+  const wipe = async () => {
+    const out = await act(() => post('/api/snapshots/delete-all', { confirm: wipeText }))
+    if (out) {
+      setWiping(false)
+      setWipeText('')
+    }
+  }
   const addZip = async (f: File | undefined) => {
     if (!f) return
     await act(() => upload(`/api/snapshots/add?name=${encodeURIComponent(f.name)}`, f))
@@ -209,8 +218,18 @@ export function SnapshotsDialog({ mode, onClose }: { mode: 'view' | 'reinstate';
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, borderTop: '1px solid rgba(35,41,52,0.5)', pt: 1.5 }}>
           <MonoButton onClick={() => file.current?.click()} title="Check a snapshot zip from disk and add it to this list"><Upload /> Add a zip from disk</MonoButton>
           <input ref={file} type="file" accept=".zip" hidden onChange={(e) => void addZip(e.target.files?.[0])} />
-          <Button variant="text" onClick={onClose}>Close</Button>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            {(snaps?.length ?? 0) > 0 && <MonoButton hover={C.danger} onClick={() => setWiping((v) => !v)} title="Delete every kept snapshot. This is the only place snapshots are deleted."><Trash2 /> Delete all</MonoButton>}
+            <Button variant="text" onClick={onClose}>Close</Button>
+          </Box>
         </Box>
+        {wiping && (
+          <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); void wipe() }} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, borderRadius: '3.6px', border: '1px solid rgba(255,0,85,0.45)', bgcolor: 'rgba(255,0,85,0.07)', p: 1.5 }}>
+            <Box sx={{ flex: '1 1 260px', fontSize: 14, lineHeight: 1.5, color: C.mutedFg }}>Deletes all {snaps?.length} kept snapshots ({mb(total)}). Export any you want first. The store is not changed.</Box>
+            <InputBase autoFocus value={wipeText} onChange={(e) => setWipeText(e.target.value)} placeholder="Type DELETE ALL" sx={{ width: 180, height: 36, px: 1.25, fontFamily: MONO, fontSize: 14, border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(0,0,0,0.3)' }} />
+            <Button type="submit" disabled={wipeText !== 'DELETE ALL'} sx={{ height: 36, px: 2, fontWeight: 700, bgcolor: C.danger, color: '#fff', '&:hover': { bgcolor: 'rgba(255,0,85,0.9)' }, '&.Mui-disabled': { bgcolor: 'rgba(255,0,85,0.35)', color: 'rgba(255,255,255,0.6)' } }}>Delete all snapshots</Button>
+          </Box>
+        )}
       </Box>
       {confirming && <ReinstateConfirm snap={confirming} onClose={(done) => { setConfirming(null); if (done) onClose() }} />}
     </Dialog>

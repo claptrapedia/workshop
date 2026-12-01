@@ -207,6 +207,17 @@ export function deleteSnapshot(id: string): SnapshotMeta {
   return meta
 }
 
+/**
+ * Delete all: every kept snapshot, one by one. This and deleteSnapshot are the only code that
+ * removes a snapshot; Reset app, reinstate and import never touch data/snapshots.
+ */
+export function deleteAllSnapshots(confirm: string): number {
+  if (confirm !== 'DELETE ALL') throw new SnapshotRejected('Type DELETE ALL to delete every snapshot.')
+  const all = listSnapshots()
+  for (const meta of all) deleteSnapshot(meta.id)
+  return all.length
+}
+
 /** Adds a snapshot zip from disk to the kept snapshots, after the same check a reinstate makes. */
 export function addSnapshotZip(zipFile: string, fallbackName: string): SnapshotMeta {
   const checked = stageSnapshot(zipFile)
@@ -326,6 +337,7 @@ export async function confirmSnapshot(token: string): Promise<void> {
   getDb()
 }
 
+/** Reset app. It deletes the store, the previous copy and tmp. Kept snapshots are never touched here. */
 export async function resetStore(): Promise<void> {
   await stopWork()
   const p = paths()

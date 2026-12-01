@@ -66,7 +66,7 @@ export default function Settings() {
         <SettingRow index="02" hue={C.primary} title="Reinstate snapshot" copy="Pick a kept snapshot, newest first, and put the workshop back to it. It asks first, and can snapshot the store as it is now before it replaces it.">
           <Button variant="outlined" startIcon={<History />} onClick={() => setSnapshots('reinstate')}>Reinstate snapshot</Button>
         </SettingRow>
-        <SettingRow index="03" hue={C.violet} title="View snapshots" copy={`See every kept snapshot, export one as a zip to your disk, add a zip from disk, or delete one.${kept.length ? ` ${kept.length} kept now.` : ' None kept yet.'}`}>
+        <SettingRow index="03" hue={C.violet} title="View snapshots" copy={`See every kept snapshot, export one as a zip to your disk, add a zip from disk, or delete one or all of them. This is the only place snapshots are deleted.${kept.length ? ` ${kept.length} kept now.` : ' None kept yet.'}`}>
           <Button variant="outlined" startIcon={<Archive />} onClick={() => setSnapshots('view')}>View snapshots</Button>
         </SettingRow>
         <SettingRow index="04" hue={C.warn} title="Clear generated work" copy="Stops a run, then deletes drafts, the queue, agent caches and export history. The extract, the working set, removals, sources, captures, rejected URLs, corrections, image choices, manual names and the log stay.">
@@ -84,7 +84,7 @@ export default function Settings() {
           <Box component="h3" sx={{ m: 0, fontSize: 20, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: C.danger }}>Reset app</Box>
         </Box>
         <Box component="p" sx={{ m: 0, mt: 1, maxWidth: 720, fontSize: 15, lineHeight: 1.6, color: C.mutedFg }}>
-          Deletes the workshop store: the extract, the working set, removals, drafts, pages, the page library, captures, the queue, export history, the log, the previous-store copy and the remembered agent. The next screen is the upload splash. The database repo, the site repo, the extractions repo, the card images and every kept snapshot stay.
+          Deletes the workshop store: the extract, the working set, removals, drafts, pages, the page library, captures, the queue, export history, the log, the previous-store copy and the remembered agent. The next screen is the upload splash. The database repo, the site repo, the extractions repo, the card images and every kept snapshot stay. Snapshots are only ever deleted from View snapshots.
         </Box>
         <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); void reset() }} sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <InputBase value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="Type CONFIRM" sx={{ width: 220, height: 44, px: 1.5, fontFamily: MONO, fontSize: 15, border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(0,0,0,0.3)' }} />

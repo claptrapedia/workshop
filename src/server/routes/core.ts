@@ -27,6 +27,7 @@ import {
   clearGeneratedWork,
   addSnapshotZip,
   createSnapshot,
+  deleteAllSnapshots,
   deleteSnapshot,
   listSnapshots,
   reinstateSnapshot,
@@ -316,6 +317,20 @@ export function coreRoutes(router: Router): void {
     log({ level: 'success', action: 'snapshot', message: `Snapshot "${out.meta.name}" reinstated. The workshop is back to ${new Date(out.meta.created).toLocaleString('en-GB')}.${out.saved ? ` The store before it is kept as "${out.saved.name}".` : ''}` })
     invalidate('state', 'groups', 'list', 'candidate', 'snapshots')
     return { ok: true, saved: out.saved }
+  })
+
+  // Must sit before /:id/... so "delete-all" is not read as an id.
+  router.post('/api/snapshots/delete-all', async (ctx) => {
+    const { confirm } = (await ctx.body()) as { confirm?: string }
+    let n: number
+    try {
+      n = deleteAllSnapshots(String(confirm ?? ''))
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message, undefined, false)
+    }
+    log({ level: 'note', action: 'snapshot', message: `All ${n} kept snapshot${n === 1 ? '' : 's'} deleted.` })
+    invalidate('snapshots')
+    return { deleted: n }
   })
 
   router.post('/api/snapshots/:id/delete', (ctx) => {

@@ -68,9 +68,15 @@ describe('snapshots kept by the app', () => {
     assert.throws(() => snap.getSnapshot('../etc'), /not a snapshot id/)
   })
 
-  test('Reset leaves kept snapshots', async () => {
-    const before = snap.listSnapshots().length
+  test('Reset leaves kept snapshots; only Delete all, with DELETE ALL typed, removes them all', async () => {
+    const before = snap.listSnapshots()
+    assert.ok(before.length >= 2)
     await snap.resetStore()
-    assert.equal(snap.listSnapshots().length, before)
+    assert.deepEqual(snap.listSnapshots().map((s) => s.id), before.map((s) => s.id), 'every snapshot survives a reset')
+    for (const s of before) assert.ok(fs.existsSync(snap.snapshotZip(s.id).file))
+    assert.throws(() => snap.deleteAllSnapshots('delete all'), /Type DELETE ALL/)
+    assert.equal(snap.listSnapshots().length, before.length)
+    assert.equal(snap.deleteAllSnapshots('DELETE ALL'), before.length)
+    assert.equal(snap.listSnapshots().length, 0)
   })
 })
