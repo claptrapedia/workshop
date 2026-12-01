@@ -7,7 +7,7 @@ import { characterLabel, itemType, subtypeLabel } from './vocab.ts'
 
 type Searchable = { name: string; extractName?: string; group: string; itemType: string | null; subtype: string | null; characterId: string | null }
 
-const GROUP_WORDS: Record<string, string> = { enemy: 'enemy', location: 'location', mission: 'mission', character: 'character', skill: 'skill', manufacturer: 'manufacturer', map: 'map' }
+const GROUP_WORDS: Record<string, string> = { enemy: 'enemy', location: 'location', mission: 'mission', character: 'character', skill: 'skill', manufacturer: 'manufacturer' }
 
 /** What the row is, in the words a page about it would use. */
 export function kindWords(row: Searchable): string {

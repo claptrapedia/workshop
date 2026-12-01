@@ -130,42 +130,15 @@ export function buildCandidates(scan: ExtractScan): Candidate[] {
     })
   }
 
-  const maps = new Map<string, Candidate>()
   for (const mention of scan.mentions) {
+    // A map is the game's internal level name. No catalogue table holds maps and no page is about one, so it is left out.
+    if (mention.category === 'map') continue
     const ref: RecordRef = { recordType: 'catalogue_identity', recordId: mention.id, file: mention.file, role: 'mention' }
-    if (mention.category === 'map') {
-      const key = mention.internalName.toLowerCase()
-      if (!key) continue
-      let map = maps.get(key)
-      if (!map) {
-        map = {
-          id: `map:${key}`,
-          pathKey: key,
-          pathOriginal: mention.internalName,
-          extractName: mention.internalName,
-          name: mention.internalName,
-          className: 'Map',
-          category: 'map',
-          group: 'map',
-          itemType: null,
-          subtype: null,
-          characterId: null,
-          family: null,
-          named: false,
-          origin: /^dlc(\d)/.exec(key) ? `dlc${/^dlc(\d)/.exec(key)![1]}` : '',
-          hasObject: false,
-          records: [],
-        }
-        maps.set(key, map)
-      }
-      map.records.push(ref)
-      continue
-    }
     const source = resolveMention(mention, identityPath, byPath)
     if (source) source.records.push(ref)
   }
 
-  return [...byPath.values(), ...maps.values()]
+  return [...byPath.values()]
 }
 
 export function slugFor(candidate: Pick<Candidate, 'name'>): string {

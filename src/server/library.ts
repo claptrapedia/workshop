@@ -200,7 +200,7 @@ export function groupTree(rows = workingRows()): GroupNode[] {
     }),
     ...tally(enemies),
   })
-  for (const id of ['character', 'location', 'mission', 'map', 'skill', 'manufacturer']) {
+  for (const id of ['character', 'location', 'mission', 'skill', 'manufacturer']) {
     const list = rows.filter((r) => r.group === id)
     nodes.push({ ...base, key: id, label: groupLabel(id), group: id, children: [], ...tally(list) })
   }

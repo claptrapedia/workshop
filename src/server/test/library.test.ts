@@ -87,10 +87,10 @@ describe('the extract library', () => {
     assert.equal(storeReady(), false)
   })
 
-  test('the upload builds 5,964 candidates and the automatic passes leave 1,037', () => {
+  test('the upload builds 5,894 candidates and the automatic passes leave 968', () => {
     const summary = upload()
-    assert.equal(summary.candidates, 5964)
-    assert.equal(summary.working, 1037)
+    assert.equal(summary.candidates, 5894)
+    assert.equal(summary.working, 968)
     assert.equal(summary.counts.noObject, 92)
     assert.equal(summary.counts.dlcCopy, 44)
     assert.equal(summary.counts.artifactLevel, 80)
@@ -98,8 +98,8 @@ describe('the extract library', () => {
     assert.ok(fs.existsSync(path.join(paths().extract, 'manifest.json')), 'the unzipped extract is in the store')
     const c = lib.counts()
     assert.deepEqual(
-      { weapon: c.byGroup.weapon, shield: c.byGroup.shield, grenade: c.byGroup['grenade-mod'], classMod: c.byGroup['class-mod'], artifact: c.byGroup.artifact, enemy: c.byGroup.enemy, character: c.byGroup.character, location: c.byGroup.location, mission: c.byGroup.mission, map: c.byGroup.map, skill: c.byGroup.skill, manufacturer: c.byGroup.manufacturer },
-      { weapon: 164, shield: 42, grenade: 11, classMod: 46, artifact: 16, enemy: 254, character: 4, location: 77, mission: 226, map: 69, skill: 114, manufacturer: 14 },
+      { weapon: c.byGroup.weapon, shield: c.byGroup.shield, grenade: c.byGroup['grenade-mod'], classMod: c.byGroup['class-mod'], artifact: c.byGroup.artifact, enemy: c.byGroup.enemy, character: c.byGroup.character, location: c.byGroup.location, mission: c.byGroup.mission, map: c.byGroup.map ?? 0, skill: c.byGroup.skill, manufacturer: c.byGroup.manufacturer },
+      { weapon: 164, shield: 42, grenade: 11, classMod: 46, artifact: 16, enemy: 254, character: 4, location: 77, mission: 226, map: 0, skill: 114, manufacturer: 14 },
     )
     assert.equal(working().filter((r) => r.group === 'enemy' && r.family === 'Bandits').length, 27)
   })
@@ -157,7 +157,7 @@ describe('the extract library', () => {
     assert.ok(lib.listRows({ q: 'plague' }).some((r) => r.name === 'The Plague'))
     assert.ok(lib.listRows({ q: 'crux' }).some((r) => r.name === 'The Plague'), 'the extract name still matches')
     assert.equal(lib.listRows({ status: 'exported' }).length, 0)
-    assert.equal(lib.listRows({ status: 'not_started' }).length, 1037)
+    assert.equal(lib.listRows({ status: 'not_started' }).length, 968)
     run(`INSERT INTO attention (candidate_id, step, message, detail, at) VALUES (?, 'capture', 'failed', 'full text', '2026-11-29')`, byPath('titlem_maliwan1_hellfire').id)
     assert.equal(lib.listRows({ status: 'needs_attention' }).length, 1)
     run('DELETE FROM attention')
@@ -191,7 +191,7 @@ describe('the extract library', () => {
     if (healing) lib.chooseImage(healing.id, 'borderlands/shields/healing-shield.png')
 
     upload()
-    assert.equal(lib.counts().working, 1037 - 1 + 1, 'one deleted by hand, one automatic removal restored')
+    assert.equal(lib.counts().working, 968 - 1 + 1, 'one deleted by hand, one automatic removal restored')
     assert.equal(byPath('titlem_sands1_crux').removed, true)
     assert.equal(byPath('dlc2_pawn_balance_bonehead').removed, false, 'a restored automatic removal stays restored')
     assert.equal(byPath('titlep_atlas_aries').subtype, 'combat-rifle')

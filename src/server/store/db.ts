@@ -193,6 +193,7 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;')
   db.exec(SCHEMA)
   copyOldShared(db)
+  dropMaps(db)
   ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
   ensureColumns(db, 'sources', { checked_at: 'TEXT' })
   // A completed Find pages, per candidate. The first time, a candidate the agent already found pages for counts as found.
@@ -232,6 +233,20 @@ function copyOldShared(d: DatabaseSync): void {
     for (const o of dropOwn.all(r.url) as { candidate_id: string }[]) link.run(id, 'item', o.candidate_id, r.added_at)
   }
   d.exec('DROP TABLE shared_sources')
+}
+
+/**
+ * Maps were a group once: the game's internal level names, one row per name. No catalogue
+ * table holds them, so an older store's map rows go, with anything kept against them.
+ */
+function dropMaps(d: DatabaseSync): void {
+  if (!d.prepare("SELECT 1 FROM candidates WHERE grp = 'map' LIMIT 1").get()) return
+  d.exec(`
+    DELETE FROM candidate_records WHERE candidate_id IN (SELECT id FROM candidates WHERE grp = 'map');
+    DELETE FROM corrections WHERE candidate_id IN (SELECT id FROM candidates WHERE grp = 'map');
+    DELETE FROM attention WHERE candidate_id IN (SELECT id FROM candidates WHERE grp = 'map');
+    DELETE FROM candidates WHERE grp = 'map';
+  `)
 }
 
 /** A later build adds a column to a table an older store already has. */

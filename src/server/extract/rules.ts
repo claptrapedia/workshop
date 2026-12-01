@@ -394,7 +394,7 @@ const NOT_A_RECORD: Record<string, string> = {
   region: 'A game-stage region, not a location.',
   named_definition: 'A barrel or a menu definition. Not a catalogue record.',
   location_list: 'A list of fast-travel stations, not a place.',
-  map_list: 'A list of maps. The map rows are the maps.',
+  map_list: 'A list of maps. Not a catalogue record.',
   character_class: 'Not a playable character. Only the four player class files are characters.',
   unknown: 'Unclassified seed. Not a catalogue record.',
 }

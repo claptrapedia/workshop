@@ -87,7 +87,6 @@ export const GROUPS: { id: string; label: string }[] = [
   { id: 'character', label: 'Characters' },
   { id: 'location', label: 'Locations' },
   { id: 'mission', label: 'Missions' },
-  { id: 'map', label: 'Maps' },
   { id: 'skill', label: 'Skills' },
   { id: 'manufacturer', label: 'Manufacturers' },
 ]

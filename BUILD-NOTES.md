@@ -219,3 +219,7 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - A row can be drafted from library pages alone. The prompt marks each page: linked to this entity, or for the group it describes. A page linked straight to an item counts as one of its references; one through a place does not. Runs draft a row with library pages and no own page; a full run only runs Find pages for such a row when it has not been found yet.
 - An older store's `shared_sources` becomes library pages and links on open (a character place becomes `class-mod/<c>` and `artifact/<c>`), and a row that still had one of those URLs as its own page is linked instead. The table is then dropped.
 - UI: References has To library on each own page, From library (a picker; pasting a new URL adds it and uses it), and a From the library section with where each page comes from and Unlink. Library group rows and the toolbar have a library button (count, or +) that lists the place's pages and has Add from library. The Sources tab has the Page library: every page, who uses it with × to unlink, rows reached, Use for… and Take out.
+
+## No Maps group
+
+- Map mentions in the extract (the game's internal level names) no longer become candidates. No catalogue table holds maps, no page is about one, and nothing was ever drafted or exported for them. An older store's map rows, and any corrections or Needs attention kept against them, are deleted on open.

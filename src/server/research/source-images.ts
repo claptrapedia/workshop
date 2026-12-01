@@ -82,7 +82,7 @@ export function imageCandidates(html: string, pageUrl: string): ImageCandidate[]
 /* Files                                                               */
 /* ------------------------------------------------------------------ */
 
-const GROUP_FOLDER: Record<string, string> = { enemy: 'enemies', location: 'locations', mission: 'missions', character: 'characters', skill: 'skills', manufacturer: 'manufacturers', map: 'maps', base: 'base' }
+const GROUP_FOLDER: Record<string, string> = { enemy: 'enemies', location: 'locations', mission: 'missions', character: 'characters', skill: 'skills', manufacturer: 'manufacturers', base: 'base' }
 
 /** The folder a row's images go in, such as weapons/smg or enemies/bandit. */
 export function folderFor(row: Pick<Row, 'group' | 'subtype' | 'characterId' | 'family'>): string {
