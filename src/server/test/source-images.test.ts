@@ -91,7 +91,16 @@ describe('source images', () => {
     assert.equal(r.pending, 1)
     const pending = si.sourceImages(boneHead).find((i) => !i.url)!
     assert.match(pending.error!, /Not downloaded: HTTP 403/)
-    si.setImageDownload(async () => ({ bytes: PNG, mime: 'image/png' }))
+    // Look again tries it once more, with the page as the referer, and saves it without asking the agent.
+    const referers: string[] = []
+    si.setImageDownload(async (_src, referer) => {
+      referers.push(referer)
+      return { bytes: PNG, mime: 'image/png' }
+    })
+    const again = await si.pickImages(boneHead, url)
+    assert.deepEqual(again, { kept: 1, pending: 0, passed: 0, checked: 0 })
+    assert.deepEqual(referers, [url])
+    assert.ok(si.sourceImages(boneHead).every((i) => i.url && !i.error))
   })
 
   test('delete removes the file from disk and remembers the picture', async () => {

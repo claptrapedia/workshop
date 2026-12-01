@@ -7,6 +7,8 @@ import { all, now, one, run } from '../store/db.ts'
 import { findRow, groupKey, type Row } from '../library.ts'
 import { runAgentJson } from '../agents/run.ts'
 import { siteOf } from '../sources/captures.ts'
+import http from 'node:http'
+import https from 'node:https'
 import { toPng } from '../sources/browser.ts'
 import { describeRow } from './evidence.ts'
 import { invalidate, log } from '../work.ts'
@@ -99,13 +101,38 @@ function freeName(dir: string, slug: string): string {
   }
 }
 
-let download: (url: string) => Promise<{ bytes: Buffer; mime: string }> = async (url) => {
-  const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) ClaptrapediaWorkshop', accept: 'image/avif,image/webp,image/png,image/*' } })
-  const mime = (res.headers.get('content-type') ?? '').split(';')[0]!.trim()
-  if (!res.ok || !mime.startsWith('image/')) {
-    throw new Blocked(res.status === 403 && /cloudflare/i.test(res.headers.get('server') ?? '') ? 'the site refuses automated image downloads (a Cloudflare check)' : `HTTP ${res.status} ${mime || 'no type'}`)
+/**
+ * Downloads one image as the page that shows it would: with that page as the referer. The wiki's
+ * image host (static.wikia.nocookie.net) answers a request with no referer with a Cloudflare
+ * block page. It also blocks Node's fetch even with a referer (fetch adds sec-fetch and
+ * accept-language headers Cloudflare flags), so this is a plain https request.
+ */
+function get(url: string, headers: Record<string, string>, hops = 5): Promise<{ status: number; type: string; server: string; bytes: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = (url.startsWith('http:') ? http : https).get(url, { headers, timeout: 30_000 }, (res) => {
+      const status = res.statusCode ?? 0
+      if (status >= 300 && status < 400 && res.headers.location && hops > 0) {
+        res.resume()
+        resolve(get(new URL(res.headers.location, url).toString(), headers, hops - 1))
+        return
+      }
+      const chunks: Buffer[] = []
+      res.on('data', (d: Buffer) => chunks.push(d))
+      res.on('end', () => resolve({ status, type: String(res.headers['content-type'] ?? ''), server: String(res.headers.server ?? ''), bytes: Buffer.concat(chunks) }))
+      res.on('error', reject)
+    })
+    req.on('timeout', () => req.destroy(new Error('timed out after 30 seconds')))
+    req.on('error', reject)
+  })
+}
+
+let download: (url: string, referer: string) => Promise<{ bytes: Buffer; mime: string }> = async (url, referer) => {
+  const res = await get(url, { 'user-agent': 'Mozilla/5.0 (Macintosh) ClaptrapediaWorkshop', accept: 'image/avif,image/webp,image/png,image/*', referer })
+  const mime = res.type.split(';')[0]!.trim()
+  if (res.status < 200 || res.status >= 300 || !mime.startsWith('image/')) {
+    throw new Blocked(res.status === 403 && /cloudflare/i.test(res.server) ? 'the site refuses automated image downloads (a Cloudflare check)' : `HTTP ${res.status} ${mime || 'no type'}`)
   }
-  return { bytes: Buffer.from(await res.arrayBuffer()), mime }
+  return { bytes: res.bytes, mime }
 }
 /** Tests replace the download so they do not touch the network. */
 export function setImageDownload(fn: typeof download): void {
@@ -114,8 +141,8 @@ export function setImageDownload(fn: typeof download): void {
 
 class Blocked extends Error {}
 
-async function pngOf(url: string): Promise<{ png: Buffer; width: number; height: number }> {
-  const { bytes, mime } = await download(url)
+async function pngOf(url: string, pageUrl: string): Promise<{ png: Buffer; width: number; height: number }> {
+  const { bytes, mime } = await download(url, pageUrl)
   if (mime === 'image/png') {
     // A PNG is kept byte for byte; its size is in the IHDR chunk.
     return { png: bytes, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
@@ -201,6 +228,27 @@ ${cands.map((c, i) => `${i + 1}. ${c.file ? `file ${c.file}` : '(could not be lo
 Reply with JSON only: {"keep": [{"n": 1, "why": "one short line"}]}`
 }
 
+/** Downloads the kept pictures of a row on one page that have no file yet. Returns how many now have one. */
+async function retryPending(row: Row, candidateId: string, pageUrl: string): Promise<number> {
+  const pending = all<ImageRow>(`SELECT * FROM source_images WHERE candidate_id = ? AND page_url = ? AND verdict = 'kept' AND file IS NULL`, candidateId, pageUrl)
+  let saved = 0
+  for (const r of pending) {
+    try {
+      const got = await pngOf(r.src, pageUrl)
+      const folder = folderFor(row)
+      const dir = path.join(sourceRoot(), folder)
+      fs.mkdirSync(dir, { recursive: true })
+      const name = freeName(dir, slugify(row.name) || 'image')
+      fs.writeFileSync(path.join(dir, name), got.png)
+      run(`UPDATE source_images SET file = ?, hash = ?, width = ?, height = ?, error = NULL WHERE id = ?`, `${folder}/${name}`, crypto.createHash('sha256').update(got.png).digest('hex'), got.width, got.height, r.id)
+      saved++
+    } catch (e) {
+      run(`UPDATE source_images SET error = ? WHERE id = ?`, `Not downloaded: ${(e as Error).message}.`, r.id)
+    }
+  }
+  return saved
+}
+
 export type PickResult = { kept: number; pending: number; passed: number; checked: number }
 
 /** Looks at the pictures on one captured page for one row, and saves the ones that show it. */
@@ -209,6 +257,8 @@ export async function pickImages(candidateId: string, pageUrl: string): Promise<
   const html = one<{ html: string | null }>('SELECT html FROM captures WHERE url = ?', pageUrl)?.html
   const out: PickResult = { kept: 0, pending: 0, passed: 0, checked: 0 }
   if (!row || !html) return out
+  // Pictures kept earlier that did not download (a block, a timeout) are tried again first.
+  out.kept += await retryPending(row, candidateId, pageUrl)
   const judged = new Set(all<{ src: string }>('SELECT src FROM source_images WHERE candidate_id = ?', candidateId).map((r) => r.src))
   const cands = imageCandidates(html, pageUrl).filter((c) => !judged.has(c.src))
   if (!cands.length) return out
@@ -221,7 +271,7 @@ export async function pickImages(candidateId: string, pageUrl: string): Promise<
     const withFiles = await Promise.all(
       cands.map(async (c, i) => {
         try {
-          const { png } = await pngOf(c.preview)
+          const { png } = await pngOf(c.preview, pageUrl)
           const file = path.join(scratch, `${i + 1}.png`)
           fs.writeFileSync(file, png)
           return { ...c, file }
@@ -245,7 +295,7 @@ export async function pickImages(candidateId: string, pageUrl: string): Promise<
       let size: { width: number; height: number } | null = null
       let error: string | null = null
       try {
-        const got = await pngOf(c.src)
+        const got = await pngOf(c.src, pageUrl)
         fs.mkdirSync(dir, { recursive: true })
         const name = freeName(dir, slugify(row.name) || 'image')
         fs.writeFileSync(path.join(dir, name), got.png)
@@ -272,7 +322,7 @@ export async function pickImages(candidateId: string, pageUrl: string): Promise<
 export async function pickWithReport(candidateId: string, pageUrl: string, name: string): Promise<PickResult | null> {
   try {
     const r = await pickImages(candidateId, pageUrl)
-    if (r.checked) {
+    if (r.checked || r.kept) {
       const bits = [`${r.kept} saved`, r.pending ? `${r.pending} picked but not downloaded` : '', `${r.passed} left out`].filter(Boolean).join(', ')
       log({ level: r.pending ? 'warning' : 'success', action: 'images', candidate_id: candidateId, message: `${name} · source images from ${siteOf(pageUrl) === 'wiki' ? 'the wiki' : 'LootLemon'}: ${bits}.` })
       invalidate('sources', 'candidate')
