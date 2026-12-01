@@ -12,7 +12,7 @@ import { StatusTag } from './Library.tsx'
 import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLabel, subtypeLabel, takesCardImage } from '../../shared/vocab.ts'
 import type { CandidateDetail, RawRecord } from '../../shared/types.ts'
 import { ItemWork } from './ItemWork.tsx'
-import { ImageSearch, WebSearch } from '../ui/web-search.tsx'
+import { ItemSearches, WebSearch } from '../ui/web-search.tsx'
 
 function useCandidate(id: string) {
   return useQuery({ queryKey: [...KEYS.candidate, id], queryFn: () => get<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`) })
@@ -92,7 +92,7 @@ function CardImage({ item }: { item: CandidateDetail }) {
         <Button variant="outlined" size="small" startIcon={<ImagePlus />} onClick={() => setPicking(true)} sx={{ fontSize: 13 }}>Change image</Button>
         <Button variant="text" size="small" startIcon={<RefreshCw />} onClick={() => void act(() => post('/api/images/refresh'))} sx={{ fontSize: 13 }}>Refresh images</Button>
       </Box>
-      <ImageSearch row={item} />
+      <ItemSearches row={item} />
       {picking && <ImagePicker item={item} onClose={() => setPicking(false)} />}
       {zoom && item.image && <ImageZoom src={`/img/${item.image}`} alt={item.name} caption={`${item.name} · ${item.image}`} onClose={() => setZoom(false)} />}
     </Box>
@@ -296,7 +296,7 @@ export default function Item() {
           </Box>
         )}
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '168px 1fr' } }}>
-          {item.itemType || takesCardImage(item.group) ? <CardImage item={item} /> : <ImageSearch row={item} />}
+          {item.itemType || takesCardImage(item.group) ? <CardImage item={item} /> : <ItemSearches row={item} />}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               <DataChip color={hue}>{groupLabel(item.group)}</DataChip>

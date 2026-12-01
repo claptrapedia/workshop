@@ -45,6 +45,23 @@ export function searchLinks(row: Searchable): { text: string; url: string; more:
 }
 
 /**
+ * Page searches for a row, for the Search web button on every item: Google for the narrow search,
+ * then the wiki on Google, the wiki's own page search, LootLemon, and the name the game files use.
+ */
+export function webSearchLinks(row: Searchable): { text: string; url: string; more: SearchLink[] } {
+  const text = searchText(row)
+  const name = row.name.trim()
+  const more: SearchLink[] = [
+    { label: 'Wiki on Google', hint: 'Google, only the Borderlands wiki', url: google(`${text} site:borderlands.fandom.com`) },
+    { label: 'Wiki search', hint: `The wiki's own search for "${name}"`, url: `https://borderlands.fandom.com/wiki/Special:Search?${new URLSearchParams({ query: name, scope: 'internal' })}` },
+    { label: 'LootLemon', hint: 'Google, only LootLemon', url: google(`"${name}" BL1 site:lootlemon.com`) },
+  ]
+  const extract = row.extractName?.trim()
+  if (extract && extract.toLowerCase() !== name.toLowerCase()) more.push({ label: 'Extract name', hint: `The name in the game files: "${extract}"`, url: google(`"${extract}" Borderlands 1`) })
+  return { text, url: google(text), more }
+}
+
+/**
  * Picture searches for a row, to find artwork by eye: Google Images for the narrow search, the
  * wiki's own file search (its uploaded pictures), and Google Images limited to the wiki.
  */
