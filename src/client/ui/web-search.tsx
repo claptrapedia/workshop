@@ -1,6 +1,6 @@
 import { Box } from '@mui/material'
-import { ArrowUpRight, Search } from 'lucide-react'
-import { searchLinks } from '../../shared/web-search.ts'
+import { ArrowUpRight, Images, Search } from 'lucide-react'
+import { imageSearchLinks, searchLinks } from '../../shared/web-search.ts'
 import type { ListRow } from '../../shared/types.ts'
 import { useWork } from '../work.tsx'
 import { C, MONO } from '../theme.ts'
@@ -97,6 +97,32 @@ export function WebSearch({ row, hint = 'Opens Google in a new tab. No Borderlan
         ))}
       </Box>
       {hint && <Box sx={{ mt: 1, fontSize: 12.5, color: 'rgba(159,171,188,0.7)' }}>{hint}</Box>}
+    </Box>
+  )
+}
+
+/** Search images: Google Images for the row in a new tab, with the wiki's files and narrower searches under it. */
+export function ImageSearch({ row, width = 168 }: { row: Pick<ListRow, 'name' | 'extractName' | 'group' | 'itemType' | 'subtype' | 'characterId'>; width?: number }) {
+  const { text, url, more } = imageSearchLinks(row)
+  return (
+    <Box sx={{ width, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+      <Box
+        component="a"
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        title={`Google Images: ${text}`}
+        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75, height: 30, borderRadius: '3.6px', border: '1px solid rgba(0,240,255,0.4)', bgcolor: 'rgba(0,240,255,0.06)', color: C.primary, fontSize: 13, fontWeight: 500, textDecoration: 'none', '&:hover': { borderColor: C.primary, bgcolor: 'rgba(0,240,255,0.12)' }, '& svg': { width: 14, height: 14 } }}
+      >
+        <Images /> Search images <ArrowUpRight />
+      </Box>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 1, rowGap: 0.25 }}>
+        {more.map((m) => (
+          <Box key={m.label} component="a" href={m.url} target="_blank" rel="noreferrer" title={m.hint} sx={{ fontFamily: MONO, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.08em', color: C.mutedFg, textDecoration: 'none', whiteSpace: 'nowrap', '&:hover': { color: C.primary } }}>
+            {m.label}
+          </Box>
+        ))}
+      </Box>
     </Box>
   )
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { searchLinks, searchText } from '../../shared/web-search.ts'
+import { imageSearchLinks, searchLinks, searchText } from '../../shared/web-search.ts'
 
 const row = (over: Record<string, unknown>) => ({ name: 'Mortar', extractName: 'Mortar', group: 'weapon', itemType: 'weapon', subtype: 'rocket-launcher', characterId: null, ...over })
 
@@ -18,5 +18,15 @@ describe('keyword search', () => {
     assert.deepEqual(links.more.map((m) => m.label), ['Wiki', 'LootLemon', 'Images'])
     assert.match(links.more[0]!.url, /site%3Aborderlands\.fandom\.com/)
     assert.deepEqual(searchLinks(row({ extractName: 'barrel4_Mortar' })).more.map((m) => m.label), ['Wiki', 'LootLemon', 'Images', 'Extract name'])
+  })
+
+  test('image searches: Google Images with the name, the wiki file search, and image searches limited to each site', () => {
+    const links = imageSearchLinks({ name: 'HellFire', group: 'weapon', itemType: 'weapon', subtype: 'smg', characterId: null })
+    assert.equal(links.text, '"HellFire" Borderlands 1 smg')
+    assert.match(links.url, /udm=2/)
+    assert.ok(decodeURIComponent(links.url).includes('"HellFire" Borderlands 1 smg'))
+    const wiki = links.more.find((m) => m.label === 'Wiki files')!
+    assert.equal(wiki.url, 'https://borderlands.fandom.com/wiki/Special:Search?query=HellFire&ns%5B0%5D=6&scope=internal')
+    assert.ok(links.more.every((m) => decodeURIComponent(m.url.replace(/\+/g, ' ')).includes('HellFire')))
   })
 })

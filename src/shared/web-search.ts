@@ -43,3 +43,21 @@ export function searchLinks(row: Searchable): { text: string; url: string; more:
   if (extract && extract.toLowerCase() !== row.name.trim().toLowerCase()) more.push({ label: 'Extract name', hint: `The name in the game files: "${extract}"`, url: google(`"${extract}" Borderlands 1`) })
   return { text, url: google(text), more }
 }
+
+/**
+ * Picture searches for a row, to find artwork by eye: Google Images for the narrow search, the
+ * wiki's own file search (its uploaded pictures), and Google Images limited to the wiki.
+ */
+export function imageSearchLinks(row: Searchable): { text: string; url: string; more: SearchLink[] } {
+  const text = searchText(row)
+  const name = row.name.trim()
+  return {
+    text,
+    url: google(text, '&udm=2'),
+    more: [
+      { label: 'Wiki files', hint: `The wiki's uploaded pictures named like "${name}"`, url: `https://borderlands.fandom.com/wiki/Special:Search?${new URLSearchParams({ query: name, 'ns[0]': '6', scope: 'internal' })}` },
+      { label: 'Wiki on Google', hint: 'Google Images, only from the Borderlands wiki', url: google(`"${name}" ${kindWords(row)} site:borderlands.fandom.com`.replace(/\s+/g, ' '), '&udm=2') },
+      { label: 'LootLemon', hint: 'Google Images, only from LootLemon', url: google(`"${name}" BL1 site:lootlemon.com`, '&udm=2') },
+    ],
+  }
+}
