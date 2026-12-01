@@ -28,8 +28,11 @@ function isBl1(category: string): boolean {
 export type GameVerdict = { ok: true } | { ok: false; why: string }
 
 /** Wiki categories: kept when any names Borderlands 1, refused when the only games named are others. Unknown is kept. */
+/** Wiki housekeeping, not what the page is about: "Borderlands 4 Articles Under Construction" sits on the all-games Jakobs page. */
+const HOUSEKEEPING = /under construction|stubs?\b|cleanup|needs? (images?|citations?|work)|pages using|candidates for|to be (merged|deleted)|spoilers/i
+
 export function wikiGame(categories: string[]): GameVerdict {
-  const cats = categories.map((c) => c.replace(/^Category:/, ''))
+  const cats = categories.map((c) => c.replace(/^Category:/, '')).filter((c) => !HOUSEKEEPING.test(c))
   if (cats.some(isBl1)) return { ok: true }
   const others = [...new Set(cats.flatMap((c) => OTHER_GAMES.filter(([re]) => re.test(c)).map(([, game]) => game)))]
   if (!others.length) return { ok: true }

@@ -18,6 +18,8 @@ describe('Find pages keeps Borderlands 1 pages only', () => {
     assert.equal(wikiGame(['Category:Borderlands characters', 'Category:Bosses']).ok, true)
     assert.equal(wikiGame(["Category:Appears in Mad Moxxi's Underdome Riot"]).ok, true)
     assert.equal(wikiGame(['Category:Appears in Borderlands', 'Category:Appears in Borderlands 2']).ok, true)
+    // Housekeeping is not a game: the all-games Jakobs page stays.
+    assert.equal(wikiGame(['Category:Borderlands 4 Articles Under Construction', 'Category:Jakobs', 'Category:Manufacturers', 'Category:Pages using DynamicPageList3 parser function']).ok, true)
     // No game named at all: kept.
     assert.equal(wikiGame(['Category:Enemies', 'Category:Humans']).ok, true)
     assert.equal(wikiGame([]).ok, true)
