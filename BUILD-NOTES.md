@@ -232,3 +232,7 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - The Library keeps its scroll position (sessionStorage `library.scroll`) and puts it back on return, so ← Library on an item lands where you left. A rail group pick and Current scroll to their own place instead.
 - Source images download with the page as the referer, over a plain https request: the wiki image host blocks requests with no referer, and blocks Node fetch even with one. Look again (the image button in References) first retries pictures that were picked but not downloaded.
 - Deleted source images are listed under each page's strip ("show N deleted") with Restore: the picture is kept again and downloaded straight away.
+
+## Borderlands 1 pages only
+
+- Find pages checks the game of every page before storing it (sources/game-check.ts). Wiki: the page's categories (a Talk page or subpage uses its article's); kept when any names Borderlands 1 or a BL1 DLC, dropped when the only games named are others (Raider (enemy) is BL2, Captain Scarlett). LootLemon: the -bl2/-tps/... suffix, then the "• BL1" tag in the title. A page naming no game is kept. Pages found through links on captured pages get the same check. The prompt names the four DLCs and warns that names come back in later games.

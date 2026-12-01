@@ -57,6 +57,18 @@ export async function wikiRevision(title: string): Promise<WikiRevision> {
   return { title: page.title, revid: page.revisions[0].revid, timestamp: page.revisions[0].timestamp, missing: false }
 }
 
+/** A page's categories, following a redirect. A Talk page or a subpage has few, so its article's are used when it has none. */
+export async function wikiCategories(title: string): Promise<string[]> {
+  const get = async (t: string) => {
+    const data = await api<{ query: { pages: { categories?: { title: string }[] }[] } }>({ action: 'query', prop: 'categories', titles: t, cllimit: '100', redirects: '1' })
+    return (data.query.pages[0]?.categories ?? []).map((c) => c.title)
+  }
+  const own = await get(title)
+  if (own.length) return own
+  const article = title.replace(/^Talk:/i, '').split('/')[0]!
+  return article !== title ? get(article) : own
+}
+
 export type WikiPage = {
   title: string
   revid: number

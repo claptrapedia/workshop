@@ -1,7 +1,8 @@
 import { findRow, type Row } from '../library.ts'
 import { runAgentJson } from '../agents/run.ts'
 import { normaliseUrl, siteOf } from '../sources/captures.ts'
-import { cardTalkPage, wikiRevision, wikiTitle } from '../sources/wiki.ts'
+import { cardTalkPage, wikiCategories, wikiRevision, wikiTitle } from '../sources/wiki.ts'
+import { lootlemonGame, wikiGame } from '../sources/game-check.ts'
 import { linkCandidates, pageCandidates, type PageCandidate } from './index.ts'
 import { addSource, scopesOf, sourceRows } from './sources.ts'
 import { describeRow } from './evidence.ts'
@@ -58,7 +59,7 @@ Rules:
 - Search the web. Return only addresses you actually found or opened. Do not invent or guess a URL.
 - Use the page that describes this entity. A named item, enemy, place or mission uses its own page.
 - A common item with no page of its own may use an overview page of that kind, and one specific example page that works the same way.
-- The page must be about Borderlands 1, not Borderlands 2, 3, the Pre-Sequel or Tiny Tina. Fandom pages for Borderlands 1 often end in _(Borderlands). LootLemon Borderlands 1 item pages end in -bl1.
+- The page must be about Borderlands 1 (the base game, Game of the Year or Enhanced, and its four DLCs: The Zombie Island of Dr. Ned, Mad Moxxi's Underdome Riot, The Secret Armory of General Knoxx, Claptrap's New Robot Revolution). Not Borderlands 2, 3 or 4, the Pre-Sequel, Tiny Tina or Tales. Many names come back in later games (Raider, Thug, Psycho, Scar), so a page with the right name can be the wrong game: check the page itself. A wiki page for Borderlands 1 sits in categories such as Appears in Borderlands or Borderlands characters, and its infobox lists Borderlands as the game; Fandom pages for Borderlands 1 often end in _(Borderlands). LootLemon Borderlands 1 item pages end in -bl1, and its enemy and place pages say BL1 in the title. The workshop checks the game of every page and drops the ones for another game.
 - Do not return a search page, a category page, a list of many unrelated things, or a homepage.
 ${row.group === 'base' || row.group === 'manufacturer' || row.group === 'character' || row.group === 'skill' ? '- This entry is itself a shared thing (a class, an element, a manufacturer, a skill and so on), so its own page is the page about that thing.' : '- Do not return an element, manufacturer or general mechanics page here. Those go in the page library and are handled separately.'}
 - For an item, the wiki often keeps example item cards (level, damage, accuracy, fire rate, magazine, capacity) on the article's Talk page. When the article says examples are on the talk page, or the talk page holds item cards, include that Talk page as well.
@@ -74,7 +75,11 @@ Reply with JSON only, no prose around it:
 {"pages": [{"url": "https://...", "why": "one short line"}], "none_reason": "only when pages is empty: why nothing was found"}`
 }
 
-/** True when the page exists: the wiki API knows the title, or the address answers 200. */
+/**
+ * True when the page exists and is about Borderlands 1: the wiki API knows the title and its
+ * categories do not put it only in another game, or the LootLemon address answers 200 and is
+ * not another game's page.
+ */
 export async function pageExists(url: string): Promise<{ ok: boolean; why: string }> {
   const site = siteOf(url)
   try {
@@ -82,10 +87,18 @@ export async function pageExists(url: string): Promise<{ ok: boolean; why: strin
       const title = wikiTitle(url)
       if (!title) return { ok: false, why: 'not a wiki article address' }
       const rev = await wikiRevision(title)
-      return rev.missing ? { ok: false, why: 'the wiki has no page with that title' } : { ok: true, why: `revision ${rev.revid}` }
+      if (rev.missing) return { ok: false, why: 'the wiki has no page with that title' }
+      const game = wikiGame(await wikiCategories(rev.title))
+      return game.ok ? { ok: true, why: `revision ${rev.revid}` } : { ok: false, why: game.why }
     }
     const res = await fetch(url, { method: 'GET', redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) ClaptrapediaWorkshop' } })
     const ok = res.status >= 200 && res.status < 400
+    if (!ok) return { ok, why: `HTTP ${res.status}` }
+    if (site === 'lootlemon') {
+      const title = /<title>([^<]*)<\/title>/i.exec(await res.text())?.[1] ?? null
+      const game = lootlemonGame(url, title)
+      if (!game.ok) return { ok: false, why: game.why }
+    }
     return { ok, why: `HTTP ${res.status}` }
   } catch (error) {
     return { ok: false, why: (error as Error).message }
@@ -202,6 +215,8 @@ Reply with JSON only:
       continue
     }
     if (!allowed.has(url)) continue
+    // A link on a Borderlands 1 page can still lead to another game's page.
+    if (!(await check(url)).ok) continue
     if (addSource(id, url, 'agent', scopes, k.why) === 'added') added.push(url)
   }
   if (added.length) log({ level: 'success', action: 'find', candidate_id: id, message: `${row.name} · ${added.length} more page${added.length > 1 ? 's' : ''} found through links on its captured pages.` })
