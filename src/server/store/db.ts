@@ -81,11 +81,13 @@ CREATE TABLE IF NOT EXISTS sources (
 
 CREATE TABLE IF NOT EXISTS shared_sources (
   id INTEGER PRIMARY KEY,
-  url TEXT NOT NULL UNIQUE,
+  url TEXT NOT NULL,
   site TEXT NOT NULL,
   scope_kind TEXT NOT NULL,
   scope_value TEXT NOT NULL,
-  added_at TEXT NOT NULL
+  history TEXT NOT NULL DEFAULT '[]',
+  added_at TEXT NOT NULL,
+  UNIQUE (url, scope_kind, scope_value)
 );
 
 CREATE TABLE IF NOT EXISTS captures (
@@ -183,7 +185,9 @@ export function getDb(): DatabaseSync {
   fs.mkdirSync(paths().store, { recursive: true })
   db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;')
+  const oldShared = upgradeSharedSources(db)
   db.exec(SCHEMA)
+  if (oldShared) copyOldShared(db)
   ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
   ensureColumns(db, 'sources', { checked_at: 'TEXT' })
   // A completed Find pages, per candidate. The first time, a candidate the agent already found pages for counts as found.
@@ -197,6 +201,33 @@ export function getDb(): DatabaseSync {
     verdict TEXT NOT NULL, why TEXT, model TEXT, file TEXT, hash TEXT, width INTEGER, height INTEGER, error TEXT, added_at TEXT NOT NULL,
     UNIQUE (candidate_id, src))`)
   return db
+}
+
+/**
+ * Shared pages used to belong to one scope each (url UNIQUE), with item_type, subtype and
+ * character scopes. Now a page can be shared with several places, and the places follow the
+ * Library tree: a group key such as weapon, weapon/smg or artifact/roland. The old table is
+ * set aside here and copied over once the new one exists.
+ */
+function upgradeSharedSources(d: DatabaseSync): boolean {
+  const t = d.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'shared_sources'").get() as { sql: string } | undefined
+  if (!t || t.sql.includes('history')) return false
+  d.exec('ALTER TABLE shared_sources RENAME TO shared_sources_old')
+  return true
+}
+
+function copyOldShared(d: DatabaseSync): void {
+  const old = d.prepare('SELECT url, site, scope_kind, scope_value, added_at FROM shared_sources_old').all() as { url: string; site: string; scope_kind: string; scope_value: string; added_at: string }[]
+  const put = d.prepare('INSERT OR IGNORE INTO shared_sources (url, site, scope_kind, scope_value, history, added_at) VALUES (?, ?, ?, ?, ?, ?)')
+  for (const r of old) {
+    const scopes: [string, string][] =
+      r.scope_kind === 'item_type' ? [['group', r.scope_value]]
+      : r.scope_kind === 'subtype' ? [['group', r.scope_value]]
+      : r.scope_kind === 'character' ? [['group', `class-mod/${r.scope_value}`], ['group', `artifact/${r.scope_value}`]]
+      : [[r.scope_kind, r.scope_value]]
+    for (const [kind, value] of scopes) put.run(r.url, r.site, kind, value, '[]', r.added_at)
+  }
+  d.exec('DROP TABLE shared_sources_old')
 }
 
 /** A later build adds a column to a table an older store already has. */

@@ -142,7 +142,7 @@ describe('runs', () => {
 
   test('a full run captures each shared URL once, skips an unchanged source and drafts each item', async () => {
     const shared = 'https://borderlands.fandom.com/wiki/Maliwan'
-    src.addShared(shared, { kind: 'item_type', value: 'weapon' })
+    src.addShared(shared, { kind: 'group', value: 'weapon' })
     const [a, b] = smgs
     for (const s of [a!, b!]) {
       sql('DELETE FROM sources WHERE candidate_id = ?', s.id)

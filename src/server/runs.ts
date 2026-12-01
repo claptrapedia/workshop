@@ -6,7 +6,7 @@ import { capturesFor, getCapture, markChecked, markRecapture, siteOf, SITE_LABEL
 import { wikiRevision, wikiTitle } from './sources/wiki.ts'
 import { render } from './sources/browser.ts'
 import { extractFacts, factsHash, htmlToText } from './sources/text.ts'
-import { activeUrls, matchingShared, scopesOf, sharedRows } from './research/sources.ts'
+import { activeUrls, matchingShared, scopeLabel, scopesOf, sharedRows } from './research/sources.ts'
 import { draftInputsHash, getDraft } from './research/drafts.ts'
 import { gatherEvidence } from './research/evidence.ts'
 import { inputsHash } from './research/write.ts'
@@ -344,7 +344,7 @@ async function fullItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'fa
   const sharedDone = new Set(JSON.parse(getRun(r.id).shared_done) as string[])
   for (const s of matchingShared(scopesOf(row, draft?.data ?? null))) {
     if (sharedDone.has(s.url)) continue
-    await captureIfNeeded(s.url, { candidateId: null, name: `Shared ${s.scope_kind.replace('_', ' ')} ${s.scope_value}` }, refetch, r.id)
+    await captureIfNeeded(s.url, { candidateId: null, name: `Shared · ${scopeLabel({ kind: s.scope_kind, value: s.scope_value })}` }, refetch, r.id)
     sharedDone.add(s.url)
     update(r.id, { shared_done: JSON.stringify([...sharedDone]) })
   }
@@ -413,7 +413,7 @@ async function draftItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'f
   const sharedDone = new Set(JSON.parse(getRun(r.id).shared_done) as string[])
   for (const s of matchingShared(scopesOf(row, draft?.data ?? null))) {
     if (sharedDone.has(s.url)) continue
-    await captureIfNeeded(s.url, { candidateId: null, name: `Shared ${s.scope_kind.replace('_', ' ')} ${s.scope_value}` }, refetch, r.id)
+    await captureIfNeeded(s.url, { candidateId: null, name: `Shared · ${scopeLabel({ kind: s.scope_kind, value: s.scope_value })}` }, refetch, r.id)
     sharedDone.add(s.url)
     update(r.id, { shared_done: JSON.stringify([...sharedDone]) })
   }

@@ -66,23 +66,23 @@ describe('shared sources', () => {
     cap.saveCapture({ url: FIRE, text: 'Incendiary\nBurns over time.\nDamage over time: 3 seconds', method: 'fetch', signal: null })
     src.shareSource(hellfire, FIRE, { kind: 'element', value: 'incendiary' })
     assert.ok(!src.activeUrls(hellfire).includes(FIRE))
-    assert.equal(src.sharedFor(FIRE)?.scope_value, 'incendiary')
+    assert.equal(src.sharesOf(FIRE)[0]?.scope_value, 'incendiary')
     assert.ok(cap.getCapture(FIRE))
-    assert.throws(() => src.shareSource(hellfire, FIRE, { kind: 'manufacturer', value: 'maliwan' }), /one scope/)
+    assert.throws(() => src.shareSource(hellfire, FIRE, { kind: 'element', value: 'incendiary' }), /already shared with Element · incendiary/)
   })
 
   test('Find pages leaves a URL that is shared for a matching scope shared', async () => {
     const row = lib.findRow(hellfire)!
     const scopes = src.scopesOf(row, { kind: 'item', elements: [{ element_id: 'incendiary', multiplier_min: 4, multiplier_max: 4 }], manufacturers: ['maliwan'] } as ItemDraft)
     assert.ok(scopes.some((s) => s.kind === 'element' && s.value === 'incendiary'))
-    assert.ok(scopes.some((s) => s.kind === 'subtype' && s.value === 'weapon/smg'))
+    assert.ok(scopes.some((s) => s.kind === 'group' && s.value === 'weapon/smg'))
     assert.equal(src.addSource(hellfire, FIRE, 'agent', scopes), 'shared')
     assert.ok(!src.activeUrls(hellfire).includes(FIRE))
   })
 
   test('a rejection on one item does not reject the URL on its scope', () => {
     src.rejectSource(hellfire, FIRE)
-    assert.ok(src.sharedFor(FIRE))
+    assert.ok(src.sharesOf(FIRE).length)
     getDb().prepare('DELETE FROM sources WHERE url = ?').run(FIRE)
   })
 })

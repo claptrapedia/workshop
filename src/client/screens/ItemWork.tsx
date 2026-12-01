@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { usePersisted } from '../persist.ts'
 import { Box, Button, Checkbox, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, Check, Download, Image as ImageIcon, ListPlus, PenLine, Play, Plus, RotateCcw, Search, Share2, Undo2, X, Telescope } from 'lucide-react'
+import { ArrowUp, Ban, Check, Download, Image as ImageIcon, ListPlus, PenLine, Play, Plus, RotateCcw, Search, Share2, Undo2, X, Telescope } from 'lucide-react'
 import { Link } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction } from '../work.tsx'
@@ -11,13 +11,14 @@ import { Chip, DataChip, Empty, Kicker, MonoButton, Panel, TextAction } from '..
 import { CardView, SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
 import { SourceImageStrip, type SourceImage } from '../ui/source-images.tsx'
 import { WebSearch } from '../ui/web-search.tsx'
+import { SharePicker, SharedPageRow, shortPlace, type SharedPage } from '../ui/shared-pages.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
 
 type SourcesData = {
-  own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
+  own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary; up: string | null }[]
   rejected: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
-  shared: { id: number; url: string; site: string; scope: { kind: string; value: string }; scopeLabel: string; capture: CaptureSummary }[]
+  shared: SharedPage[]
   images: SourceImage[]
   scopes: { kind: string; value: string }[]
 }
@@ -298,44 +299,6 @@ function blankDraft(item: CandidateDetail): Draft {
 /* References                                                          */
 /* ------------------------------------------------------------------ */
 
-function SharePicker({ url, item, onClose }: { url: string; item: CandidateDetail; onClose: () => void }) {
-  const { data: options } = useQuery({ queryKey: ['scopes'], queryFn: () => get<Record<string, { id: string; name: string }[]>>('/api/scopes') })
-  const act = useAction()
-  const [kind, setKind] = useState('element')
-  const [value, setValue] = useState('')
-  const kinds: [string, string][] = [['game', 'Game'], ['item_type', 'Item type'], ['subtype', 'Subtype'], ['character', 'Character'], ['element', 'Element'], ['manufacturer', 'Manufacturer']]
-  const choices = options?.[kind] ?? []
-  const share = async () => {
-    await act(() => post(`/api/candidates/${enc(item.id)}/sources/share`, { url, scope: { kind, value } }))
-    onClose()
-  }
-  return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <Box>
-          <Kicker color={C.primary}>Share with</Kicker>
-          <Box component="h2" sx={{ m: 0, mt: 0.5, fontSize: 20, fontWeight: 700, textTransform: 'uppercase' }}>One scope for this page</Box>
-          <Box sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.mutedFg, wordBreak: 'break-all' }}>{url}</Box>
-        </Box>
-        <Box component="p" sx={{ m: 0, fontSize: 14.5, lineHeight: 1.6, color: C.mutedFg }}>The page moves off {item.name} onto the scope you choose. Its capture stays. Every item that matches the scope gets this capture as shared evidence; it is captured once.</Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Select size="small" value={kind} onChange={(e) => { setKind(String(e.target.value)); setValue('') }} sx={{ minWidth: 160 }}>
-            {kinds.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
-          </Select>
-          <Select size="small" value={value} displayEmpty onChange={(e) => setValue(String(e.target.value))} sx={{ flex: 1 }}>
-            <MenuItem value="" disabled>Choose</MenuItem>
-            {choices.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-          </Select>
-        </Box>
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-          <Button variant="text" onClick={onClose}>Cancel</Button>
-          <Button variant="contained" disabled={!value} onClick={() => void share()}>Share</Button>
-        </Box>
-      </Box>
-    </Dialog>
-  )
-}
-
 function SourcesPanel({ item }: { item: CandidateDetail }) {
   const { data } = useSources(item.id)
   const act = useAction()
@@ -359,7 +322,8 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
               capture={s.capture}
               extra={
                 <>
-                  <MonoButton onClick={() => setSharing(s.url)} title="Move this page onto a scope"><Share2 /> Share with</MonoButton>
+                  {s.up && <MonoButton hover={C.violet} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/up`, { url: s.url }))} title={`${s.up}: every row there uses this page, and rows there that have it as their own page lose that copy. Undo with Back down.`}><ArrowUp /> {shortPlace(s.up)}</MonoButton>}
+                  <MonoButton onClick={() => setSharing(s.url)} title="Share this page with any place in the Library, an element or a brand"><Share2 /> Share with</MonoButton>
                   <MonoButton hover={C.danger} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/reject`, { url: s.url }))} title="The wrong page. A later run will not add it again."><Ban /> Reject</MonoButton>
                 </>
               }
@@ -396,23 +360,24 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
           ))}
         </Box>
       )}
-      <Box sx={{ borderTop: '1px solid rgba(35,41,52,0.4)', pt: 1.5 }}>
-        <Kicker>Shared captures that apply</Kicker>
-        {(data?.shared.length ?? 0) === 0 && <Box sx={{ mt: 0.75, fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.6)' }}>none for this item's scopes</Box>}
-        {data?.shared.map((s) => (
-          <Box key={s.id} sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Box sx={{ fontSize: 14 }}>{siteLabel(s.url)} · {decodeURIComponent(s.url.split('/').pop() ?? '')}</Box>
-              <Box component={Link} to="/sources" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: 'rgba(159,171,188,0.7)', '&:hover': { color: C.primary } }}>scope · {s.scopeLabel}</Box>
-            </Box>
-            <Chip tone={s.capture ? 'signal' : 'muted'}>{s.capture ? (s.capture.method === 'extension' ? 'extension' : 'fetched') : 'not captured'}</Chip>
+      {(data?.shared.length ?? 0) > 0 && (
+        <Box sx={{ borderTop: '1px solid rgba(35,41,52,0.4)', pt: 1.5 }}>
+          <Kicker color={C.violetSoft}>Shared from higher up · {data!.shared.length}</Kicker>
+          <Box sx={{ mt: 0.25, fontSize: 13, color: 'rgba(159,171,188,0.75)' }}>The draft uses these too, each once. Move or remove them here; it changes every row that shares them.</Box>
+          <Box sx={{ mt: 0.5 }}>
+            {data!.shared.map((p) => <SharedPageRow key={p.id} page={p} owner={item.id} ownerName={item.name} />)}
           </Box>
-        ))}
-      </Box>
-      <Box component="p" sx={{ m: 0, borderTop: '1px solid rgba(35,41,52,0.4)', pt: 1.5, fontFamily: MONO, fontSize: 12, lineHeight: 1.6, color: 'rgba(159,171,188,0.7)' }}>
-        A shared capture applies to every item that matches its scope. There is no include or exclude switch. It does not stand in for this item's own page.
-      </Box>
-      {sharing && <SharePicker url={sharing} item={item} onClose={() => setSharing(null)} />}
+        </Box>
+      )}
+      {sharing && (
+        <SharePicker
+          url={sharing}
+          title="Where should this page go?"
+          note={<>Every row under the place you pick uses it, and rows there that have it as their own page lose that copy. {item.name} keeps its copy only if it is not under that place.</>}
+          onShare={(scope) => act(() => post(`/api/candidates/${enc(item.id)}/sources/share`, { url: sharing, scope }))}
+          onClose={() => setSharing(null)}
+        />
+      )}
     </Panel>
   )
 }

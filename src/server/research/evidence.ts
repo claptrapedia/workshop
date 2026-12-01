@@ -84,7 +84,8 @@ export function gatherEvidence(id: string): Evidence {
   const urls = activeUrls(id)
   const caps = capturesFor(urls)
   const draft = getDraft(id)?.data ?? null
-  const shared = matchingShared(scopesOf(row, draft))
+  // Each page once: a shared page the item also has as its own page is sent as its own page only.
+  const shared = matchingShared(scopesOf(row, draft)).filter((s) => !urls.includes(s.url))
   const sharedCaps = capturesFor(shared.map((s) => s.url))
   return {
     row,

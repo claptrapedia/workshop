@@ -159,17 +159,18 @@ export function CaptureDialog({ url, onClose }: { url: string | null; onClose: (
  * One saved URL: Open, Fetch, and the capture status, which opens the stored text.
  * Used for an item's sources, the shared sources and the proofs.
  */
-export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, below, muted }: { url: string; owner: string; ownerName: string; candidateId?: string | null; capture: CaptureSummary; extra?: ReactNode; below?: ReactNode; muted?: boolean }) {
+export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, below, muted, badge }: { url: string; owner: string; ownerName: string; candidateId?: string | null; capture: CaptureSummary; extra?: ReactNode; below?: ReactNode; muted?: boolean; badge?: ReactNode }) {
   const act = useAction()
   const [open, setOpen] = useState(false)
   const status = statusOf(capture)
   return (
-    <Box sx={{ py: 1.25, borderBottom: '1px solid rgba(35,41,52,0.3)', '&:last-of-type': { borderBottom: 0 }, opacity: muted ? 0.55 : 1 }}>
+    <Box data-url={url} sx={{ py: 1.25, borderBottom: '1px solid rgba(35,41,52,0.3)', '&:last-of-type': { borderBottom: 0 }, opacity: muted ? 0.55 : 1 }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
         <Box sx={{ minWidth: 0 }}>
           <Box sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15, fontWeight: 500, color: C.foreground }}>
             {siteLabel(url)} · {pageLabel(url)}
           </Box>
+          {badge}
           <Box sx={{ mt: 0.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12, color: C.mutedFg }}>{signalText(capture)}</Box>
         </Box>
         <Chip tone={status.tone} onClick={capture ? () => setOpen(true) : undefined} title={capture ? 'Show the exact stored text' : 'Nothing stored yet'}>
@@ -178,7 +179,7 @@ export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, 
       </Box>
       {capture?.needsRecapture && capture.recaptureReason && <Box sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.amber }}>{capture.recaptureReason}</Box>}
       <Box sx={{ mt: 0.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-        <Box component="a" href={url} target="_blank" rel="noreferrer" sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.7)', '&:hover': { color: C.primary } }}>
+        <Box component="a" href={url} target="_blank" rel="noreferrer" sx={{ minWidth: 0, flex: '1 1 220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.7)', '&:hover': { color: C.primary } }}>
           {url}
         </Box>
         <MonoButton onClick={() => void openSource(url, owner, ownerName)} title="Launch the page in your browser for the extension"><ExternalLink /> Open</MonoButton>

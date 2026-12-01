@@ -210,3 +210,12 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - A row's page has a ready-made Google search, `"Mortar" Borderlands 1 rocket launcher` (`shared/web-search.ts`): the name in quotes, the game, and what kind of thing it is.
 - It shows in Needs attention when the failed step is Find pages, and in References while the row has no pages.
 - The query opens Google in a new tab, with Copy. Narrower links: the wiki only, LootLemon only, Google Images, and the extract name when it differs from the row's name.
+
+## Shared pages up the Library tree
+
+- A shared page sits on one or more places: Everything (`game`), a Library group key (`group`: `weapon`, `weapon/smg`, `artifact/roland`, `enemy/Bandits`, `location`), an element or a manufacturer. `shared_sources` is unique on (url, scope), with a `history` stack for Back down. An older store's table is rebuilt on open: item_type and subtype become group, and a character share becomes both `class-mod/<c>` and `artifact/<c>`.
+- `shareUrl` (research/sources.ts) refuses a place already covered by a share above it, folds in shares below it, and deletes the page from every row's own pages under the place. The row it was shared from loses its copy only when it is under that place (or for an element or brand place).
+- ↑ on an own page shares it with the row's lowest group (`shareUp`); ↑ on a shared page moves it one level (`moveSharedUp`); Share with on a shared page adds another place (`alsoShare`). ↓ (`moveSharedDown`) undoes the last step: back to the lower place or the item, folded shares restored, and rows that lost their copy get it back unless another share still covers them. Remove does not give copies back.
+- Each page reaches a draft once: `matchingShared` dedupes by URL (the lowest place names it) and evidence leaves out a shared page the row also has as its own.
+- A draft still needs a captured page of the row's own; a shared page does not stand in.
+- UI: References lists shared pages inline with a "shared from …" badge and ↑ / ↓ / Share with / Remove; Library groups and the toolbar show an "N shared" chip that opens them; the Sources tab lists every share with the rows it covers, and can share a page by URL.

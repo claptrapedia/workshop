@@ -3,7 +3,7 @@ import { usePersisted } from '../persist.ts'
 import { Box, Button, InputBase, Switch, Tooltip } from '@mui/material'
 import { PhaseGroup, PhaseToolbar, REDO, RedoHelp, redoTip, type Phase } from '../ui/phases.tsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ChevronRight, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
+import { CheckCircle2, ChevronRight, Layers, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -12,6 +12,27 @@ import { Chip, DataChip, Kicker, MonoButton, PageHeader, Panel, TextAction } fro
 import { groupKey, topGroup } from '../../shared/groups.ts'
 import { STATUS_FILTERS, originLabel } from '../../shared/vocab.ts'
 import type { GroupNode, ListRow } from '../../shared/types.ts'
+import { SharedAtDialog, type SharedPage } from '../ui/shared-pages.tsx'
+
+/** The shared pages at one place, as a small violet count that opens them. */
+function SharedChip({ label, pages }: { label: string; pages: SharedPage[] }) {
+  const [open, setOpen] = useState(false)
+  if (!pages.length) return null
+  return (
+    <>
+      <Box
+        component="button"
+        type="button"
+        onClick={() => setOpen(true)}
+        title={`${pages.length} page${pages.length === 1 ? '' : 's'} shared with ${label}: every row under it uses ${pages.length === 1 ? 'it' : 'them'}`}
+        sx={{ display: 'inline-flex', flexShrink: 0, alignItems: 'center', gap: 0.5, borderRadius: '3px', border: `1px solid ${C.violet}55`, bgcolor: `${C.violet}14`, color: C.violetSoft, px: 0.75, py: 0.25, fontFamily: MONO, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', cursor: 'pointer', '& svg': { width: 11, height: 11 }, '&:hover': { borderColor: C.violet } }}
+      >
+        <Layers /> {pages.length} shared
+      </Box>
+      {open && <SharedAtDialog label={label} pages={pages} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
 
 function useRows(q: string, status: string | null) {
   const params = new URLSearchParams()
@@ -103,7 +124,7 @@ function Row({ row, current, onDuplicate, onPhase, redo }: { row: ListRow; curre
 /** Find pages has finished: blue, the first step. */
 const FOUND = '#2E9BFF'
 
-function GroupHeader({ node, depth, open, onToggle, onPhase, redo }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onPhase: (job: Phase) => void; redo: boolean }) {
+function GroupHeader({ node, depth, open, onToggle, onPhase, redo, shared = [] }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onPhase: (job: Phase) => void; redo: boolean; shared?: SharedPage[] }) {
   return (
     <Box id={`group-${node.key}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: '1px solid rgba(35,41,52,0.5)', px: 1.5, py: 1.25, pl: depth ? 3 : 1.5, bgcolor: depth === 0 ? 'rgba(255,255,255,0.025)' : 'transparent' }}>
       <Box component="button" onClick={onToggle} sx={{ display: 'flex', minWidth: 0, flex: 1, alignItems: 'center', gap: 1.25, border: 0, bgcolor: 'transparent', p: 0, textAlign: 'left', cursor: 'pointer' }}>
@@ -122,6 +143,7 @@ function GroupHeader({ node, depth, open, onToggle, onPhase, redo }: { node: Gro
           <Box component="span" sx={{ color: C.mutedFg }} title="Total">{node.total}</Box>
         </Box>
       </Box>
+      <SharedChip label={shared[0]?.scopeLabel ?? node.label} pages={shared} />
       <PhaseGroup scope={`every row in ${node.label}`} redo={redo} onStart={onPhase} />
     </Box>
   )
@@ -226,6 +248,8 @@ export default function Library() {
   const act = useAction()
   const [params, setParams] = useSearchParams()
   const selected = params.get('group')
+  const { data: sharedPages = [] } = useQuery({ queryKey: KEYS.shared, queryFn: () => get<SharedPage[]>('/api/shared') })
+  const sharedAt = (key: string) => sharedPages.filter((p) => p.scope.kind === 'group' && p.scope.value === key)
   const [q, setQ] = usePersisted('library.q', '')
   const [status, setStatus] = usePersisted<string | null>('library.status', null)
   const [open, setOpen] = usePersisted<Record<string, boolean>>('library.open', { weapon: true, 'weapon/smg': true })
@@ -325,6 +349,7 @@ export default function Library() {
         }
         actions={
           <>
+            <SharedChip label="Everything" pages={sharedPages.filter((p) => p.scope.kind === 'game')} />
             <PhaseToolbar redo={redo} onStart={(job) => start(job, { kind: 'all' })} />
             <Tooltip title="Checks every saved page for a change (a new wiki revision, a changed LootLemon page) and fetches the changed ones. With Redo on, it fetches unchanged pages again too." placement="bottom" enterDelay={350}>
               <Button variant="outlined" startIcon={<RefreshCw />} onClick={() => start('check', { kind: 'all' })}>Check for updates</Button>
@@ -374,7 +399,7 @@ export default function Library() {
           const isOpen = filtering ? open[node.key] !== false : !!open[node.key]
           return (
             <Box key={node.key} sx={{ borderBottom: '1px solid rgba(35,41,52,0.6)', bgcolor: selected === node.key ? 'rgba(0,240,255,0.06)' : undefined }}>
-              <GroupHeader node={node} depth={0} open={isOpen} onToggle={() => setOpen((m) => ({ ...m, [node.key]: !isOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(node.key))} />
+              <GroupHeader node={node} depth={0} open={isOpen} onToggle={() => setOpen((m) => ({ ...m, [node.key]: !isOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(node.key))} shared={sharedAt(node.key)} />
               {isOpen && node.children.length === 0 && renderRows(node.key)}
               {isOpen &&
                 node.children
@@ -383,7 +408,7 @@ export default function Library() {
                     const childOpen = filtering ? open[child.key] !== false : !!open[child.key]
                     return (
                       <Box key={child.key} sx={{ bgcolor: selected === child.key ? 'rgba(0,240,255,0.06)' : undefined }}>
-                        <GroupHeader node={child} depth={1} open={childOpen} onToggle={() => setOpen((m) => ({ ...m, [child.key]: !childOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(child.key))} />
+                        <GroupHeader node={child} depth={1} open={childOpen} onToggle={() => setOpen((m) => ({ ...m, [child.key]: !childOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(child.key))} shared={sharedAt(child.key)} />
                         {childOpen && <Box sx={{ pl: 1.5 }}>{renderRows(child.key)}</Box>}
                       </Box>
                     )
