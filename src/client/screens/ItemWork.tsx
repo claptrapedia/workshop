@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { usePersisted } from '../persist.ts'
 import { Box, Button, Checkbox, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, Ban, Check, Download, Image as ImageIcon, ListPlus, PenLine, Play, Plus, RotateCcw, Search, Share2, Undo2, X, Telescope } from 'lucide-react'
+import { Ban, BookUp, Check, Download, Image as ImageIcon, ListPlus, PenLine, Play, Plus, RotateCcw, Library, Search, Undo2, X, Telescope } from 'lucide-react'
 import { Link } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction } from '../work.tsx'
@@ -11,14 +11,14 @@ import { Chip, DataChip, Empty, Kicker, MonoButton, Panel, TextAction } from '..
 import { CardView, SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
 import { SourceImageStrip, type SourceImage } from '../ui/source-images.tsx'
 import { WebSearch } from '../ui/web-search.tsx'
-import { SharePicker, SharedPageRow, shortPlace, type SharedPage } from '../ui/shared-pages.tsx'
+import { LIBRARY, LibraryHitRow, LibraryPicker, type LibraryHit } from '../ui/library-pages.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
 
 type SourcesData = {
-  own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary; up: string | null }[]
+  own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
   rejected: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
-  shared: SharedPage[]
+  library: LibraryHit[]
   images: SourceImage[]
   scopes: { kind: string; value: string }[]
 }
@@ -303,13 +303,14 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
   const { data } = useSources(item.id)
   const act = useAction()
   const [adding, setAdding] = useState('')
-  const [sharing, setSharing] = useState<string | null>(null)
+  const [picking, setPicking] = useState(false)
   const [showRejected, setShowRejected] = usePersisted('item.showRejected', false)
   const own = data?.own ?? []
+  const library = data?.library ?? []
   const images = data?.images ?? []
   const fetched = own.filter((s) => s.capture).length
   return (
-    <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{own.length} pages</Chip><MonoButton hover={C.signal} disabled={!own.length} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton><MonoButton disabled={!fetched} title="Choose source images again from the pages already fetched, without fetching. Pictures already judged or deleted are not asked about again." onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/images/pick`))}><ImageIcon /></MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{library.length ? `${own.length} own · ${library.length} library` : `${own.length} pages`}</Chip><MonoButton hover={C.signal} disabled={!own.length && !library.length} title="Fetch every page this row reads, its own and the library pages it gets" onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton><MonoButton disabled={!fetched} title="Choose source images again from the pages already fetched, without fetching. Pictures already judged or deleted are not asked about again." onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/images/pick`))}><ImageIcon /></MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {own.length ? (
         <Box>
           {own.map((s) => (
@@ -322,8 +323,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
               capture={s.capture}
               extra={
                 <>
-                  {s.up && <MonoButton hover={C.violet} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/up`, { url: s.url }))} title={`${s.up}: every row there uses this page, and rows there that have it as their own page lose that copy. Undo with Back down.`}><ArrowUp /> {shortPlace(s.up)}</MonoButton>}
-                  <MonoButton onClick={() => setSharing(s.url)} title="Share this page with any place in the Library, an element or a brand"><Share2 /> Share with</MonoButton>
+                  <MonoButton hover={LIBRARY} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/library`, { url: s.url }))} title={`Move this page to the page library. ${item.name} keeps using it from there, and any other row that has it as its own page is linked the same way, so the draft never reads it twice. Then Use for… in the library shares it with a type or subtype.`}><BookUp /> To library</MonoButton>
                   <MonoButton hover={C.danger} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/reject`, { url: s.url }))} title="The wrong page. A later run will not add it again."><Ban /> Reject</MonoButton>
                 </>
               }
@@ -339,6 +339,8 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
             />
           ))}
         </Box>
+      ) : library.length ? (
+        <Box sx={{ fontSize: 13, color: 'rgba(159,171,188,0.75)' }}>No page of its own. The draft is written from the library pages below.</Box>
       ) : (
         <>
           <Empty title="No pages found yet." hint="Find pages stores the URLs" />
@@ -348,6 +350,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
       <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); if (adding.trim()) void act(() => post(`/api/candidates/${enc(item.id)}/sources`, { url: adding.trim() })).then(() => setAdding('')) }} sx={{ display: 'flex', gap: 1 }}>
         <InputBase value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add a page by URL" sx={{ flex: 1, height: 32, px: 1, fontSize: 14, border: '1px solid rgba(35,41,52,0.7)' }} />
         <MonoButton type="submit"><Plus /> Add</MonoButton>
+        <MonoButton hover={LIBRARY} onClick={() => setPicking(true)} title="Use a page that is already in the page library"><Library /> From library</MonoButton>
       </Box>
       {(data?.rejected.length ?? 0) > 0 && (
         <Box>
@@ -360,22 +363,21 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
           ))}
         </Box>
       )}
-      {(data?.shared.length ?? 0) > 0 && (
+      {library.length > 0 && (
         <Box sx={{ borderTop: '1px solid rgba(35,41,52,0.4)', pt: 1.5 }}>
-          <Kicker color={C.violetSoft}>Shared from higher up · {data!.shared.length}</Kicker>
-          <Box sx={{ mt: 0.25, fontSize: 13, color: 'rgba(159,171,188,0.75)' }}>The draft uses these too, each once. Move or remove them here; it changes every row that shares them.</Box>
+          <Kicker color={C.violetSoft} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, '& svg': { width: 12, height: 12 } }}><Library /> From the library · {library.length}</Kicker>
+          <Box sx={{ mt: 0.25, fontSize: 13, color: 'rgba(159,171,188,0.75)' }}>The draft reads these too, each once. They live in the page library on the Sources tab.</Box>
           <Box sx={{ mt: 0.5 }}>
-            {data!.shared.map((p) => <SharedPageRow key={p.id} page={p} owner={item.id} ownerName={item.name} />)}
+            {library.map((h) => <LibraryHitRow key={h.id} hit={h} owner={item.id} ownerName={item.name} />)}
           </Box>
         </Box>
       )}
-      {sharing && (
-        <SharePicker
-          url={sharing}
-          title="Where should this page go?"
-          note={<>Every row under the place you pick uses it, and rows there that have it as their own page lose that copy. {item.name} keeps its copy only if it is not under that place.</>}
-          onShare={(scope) => act(() => post(`/api/candidates/${enc(item.id)}/sources/share`, { url: sharing, scope }))}
-          onClose={() => setSharing(null)}
+      {picking && (
+        <LibraryPicker
+          forLabel={item.name}
+          taken={(p) => library.some((h) => h.id === p.id)}
+          onPick={(pageId) => act(() => post(`/api/candidates/${enc(item.id)}/library`, { pageId }))}
+          onClose={() => setPicking(false)}
         />
       )}
     </Panel>

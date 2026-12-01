@@ -79,15 +79,21 @@ CREATE TABLE IF NOT EXISTS sources (
   UNIQUE (candidate_id, url)
 );
 
-CREATE TABLE IF NOT EXISTS shared_sources (
+CREATE TABLE IF NOT EXISTS library_pages (
   id INTEGER PRIMARY KEY,
-  url TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE,
   site TEXT NOT NULL,
-  scope_kind TEXT NOT NULL,
-  scope_value TEXT NOT NULL,
-  history TEXT NOT NULL DEFAULT '[]',
+  added_from TEXT,
+  added_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS library_links (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL,
+  target_kind TEXT NOT NULL,
+  target_value TEXT NOT NULL,
   added_at TEXT NOT NULL,
-  UNIQUE (url, scope_kind, scope_value)
+  UNIQUE (page_id, target_kind, target_value)
 );
 
 CREATE TABLE IF NOT EXISTS captures (
@@ -185,9 +191,8 @@ export function getDb(): DatabaseSync {
   fs.mkdirSync(paths().store, { recursive: true })
   db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;')
-  const oldShared = upgradeSharedSources(db)
   db.exec(SCHEMA)
-  if (oldShared) copyOldShared(db)
+  copyOldShared(db)
   ensureColumns(db, 'drafts', { prose_model: 'TEXT', published: 'TEXT', facts: 'TEXT', inputs_hash: 'TEXT' })
   ensureColumns(db, 'sources', { checked_at: 'TEXT' })
   // A completed Find pages, per candidate. The first time, a candidate the agent already found pages for counts as found.
@@ -204,30 +209,29 @@ export function getDb(): DatabaseSync {
 }
 
 /**
- * Shared pages used to belong to one scope each (url UNIQUE), with item_type, subtype and
- * character scopes. Now a page can be shared with several places, and the places follow the
- * Library tree: a group key such as weapon, weapon/smg or artifact/roland. The old table is
- * set aside here and copied over once the new one exists.
+ * Shared pages used to sit in shared_sources, one row per page and place. They go into the page
+ * library once: each URL becomes a library page, each place a link. The oldest stores had
+ * item_type, subtype and character places; a character becomes its class mods and artifacts.
  */
-function upgradeSharedSources(d: DatabaseSync): boolean {
-  const t = d.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'shared_sources'").get() as { sql: string } | undefined
-  if (!t || t.sql.includes('history')) return false
-  d.exec('ALTER TABLE shared_sources RENAME TO shared_sources_old')
-  return true
-}
-
 function copyOldShared(d: DatabaseSync): void {
-  const old = d.prepare('SELECT url, site, scope_kind, scope_value, added_at FROM shared_sources_old').all() as { url: string; site: string; scope_kind: string; scope_value: string; added_at: string }[]
-  const put = d.prepare('INSERT OR IGNORE INTO shared_sources (url, site, scope_kind, scope_value, history, added_at) VALUES (?, ?, ?, ?, ?, ?)')
+  if (!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shared_sources'").get()) return
+  const old = d.prepare('SELECT url, site, scope_kind, scope_value, added_at FROM shared_sources ORDER BY id').all() as { url: string; site: string; scope_kind: string; scope_value: string; added_at: string }[]
+  const page = d.prepare('INSERT OR IGNORE INTO library_pages (url, site, added_from, added_at) VALUES (?, ?, NULL, ?)')
+  const idOf = d.prepare('SELECT id FROM library_pages WHERE url = ?')
+  const link = d.prepare('INSERT OR IGNORE INTO library_links (page_id, target_kind, target_value, added_at) VALUES (?, ?, ?, ?)')
+  const dropOwn = d.prepare("DELETE FROM sources WHERE url = ? AND state = 'active' RETURNING candidate_id")
   for (const r of old) {
+    page.run(r.url, r.site, r.added_at)
+    const id = (idOf.get(r.url) as { id: number }).id
     const scopes: [string, string][] =
-      r.scope_kind === 'item_type' ? [['group', r.scope_value]]
-      : r.scope_kind === 'subtype' ? [['group', r.scope_value]]
+      r.scope_kind === 'item_type' || r.scope_kind === 'subtype' ? [['group', r.scope_value]]
       : r.scope_kind === 'character' ? [['group', `class-mod/${r.scope_value}`], ['group', `artifact/${r.scope_value}`]]
       : [[r.scope_kind, r.scope_value]]
-    for (const [kind, value] of scopes) put.run(r.url, r.site, kind, value, '[]', r.added_at)
+    for (const [kind, value] of scopes) link.run(id, kind, value, r.added_at)
+    // A row that still had the page as its own links to it instead.
+    for (const o of dropOwn.all(r.url) as { candidate_id: string }[]) link.run(id, 'item', o.candidate_id, r.added_at)
   }
-  d.exec('DROP TABLE shared_sources_old')
+  d.exec('DROP TABLE shared_sources')
 }
 
 /** A later build adds a column to a table an older store already has. */

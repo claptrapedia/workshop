@@ -1,7 +1,7 @@
 import { runAgentJson, type AgentResult } from '../agents/run.ts'
 import { publishedRow, query, vocab, type Vocab } from '../catalogue/db.ts'
 import { schemaForPrompt } from '../catalogue/schema.ts'
-import { capturesText, describeRow, gatherEvidence, type Evidence } from './evidence.ts'
+import { capturesText, describeRow, gatherEvidence, hasEvidence, type Evidence } from './evidence.ts'
 import { getDraft, saveProposal } from './drafts.ts'
 import { sha256 } from '../sources/text.ts'
 import { getCard, type Card } from '../sources/captures.ts'
@@ -343,7 +343,7 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
   const evidence = gatherEvidence(id)
   const row = evidence.row
   if (!ITEM_TYPE_IDS.has(row.group)) throw new Error(`${row.name} is not an item.`)
-  if (!evidence.own.length) throw new NoEvidence(`${row.name} has no captured page of its own. Find pages and capture one first; a shared capture does not stand in for the item's own page.`)
+  if (!hasEvidence(evidence)) throw new NoEvidence(`${row.name} has no captured page, of its own or from the library. Find pages, or add one from the library, and capture it first.`)
   const v = await deps.vocab()
   const slug = slugify(row.name)
   const published = await deps.published('items', row.name, slug)
@@ -418,7 +418,7 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
     part_slots: f.part_slots,
     parts: f.parts.map((x) => ({ ...x, summary: partSummary.get(x.part_id) ?? null })),
     drops: f.drops,
-    references: evidence.own.map((c) => c.url),
+    references: [...evidence.own.map((c) => c.url), ...evidence.shared.filter((s) => s.direct).map((s) => s.capture.url)],
     changed: Object.fromEntries(Object.entries(p.changed ?? {}).filter(([, why]) => !!why)) as Record<string, string>,
     conflicts: [...f.conflicts, ...cardNotes, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
   }

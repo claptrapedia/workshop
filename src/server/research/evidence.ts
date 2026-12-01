@@ -1,12 +1,12 @@
 import { findRow, rawRecords, type Row } from '../library.ts'
 import { capturesFor, type Capture } from '../sources/captures.ts'
-import { activeUrls, matchingShared, scopeLabel, scopesOf } from './sources.ts'
+import { activeUrls, matchingLibrary, scopesOf } from './sources.ts'
 import { getDraft } from './drafts.ts'
 import { characterLabel, groupLabel, originLabel, subtypeLabel } from '../../shared/vocab.ts'
 
 /**
  * What the agent reads: the extract records behind the candidate, the item's own captures
- * and the shared captures that match it. Page text goes into the prompt as evidence only.
+ * and the library pages it gets. Page text goes into the prompt as evidence only.
  */
 
 const NOISE = /^(VfTable_|ObjectArchetype$|bDebug|DebugDisplay)/
@@ -74,7 +74,8 @@ export type Evidence = {
   row: Row
   extract: string
   own: Capture[]
-  shared: { capture: Capture; scope: string }[]
+  /** Library pages, each once. direct: linked to this row itself, not to a place it sits in. */
+  shared: { capture: Capture; scope: string; direct: boolean }[]
   missing: string[]
 }
 
@@ -84,15 +85,15 @@ export function gatherEvidence(id: string): Evidence {
   const urls = activeUrls(id)
   const caps = capturesFor(urls)
   const draft = getDraft(id)?.data ?? null
-  // Each page once: a shared page the item also has as its own page is sent as its own page only.
-  const shared = matchingShared(scopesOf(row, draft)).filter((s) => !urls.includes(s.url))
+  // Each page once: a library page the item also has as its own page is sent as its own page only.
+  const shared = matchingLibrary(scopesOf(row, draft)).filter((s) => !urls.includes(s.url))
   const sharedCaps = capturesFor(shared.map((s) => s.url))
   return {
     row,
     extract: extractEvidence(id),
     own: urls.map((u) => caps.get(u)).filter((c): c is Capture => !!c),
-    shared: shared.filter((s) => sharedCaps.has(s.url)).map((s) => ({ capture: sharedCaps.get(s.url)!, scope: scopeLabel({ kind: s.scope_kind, value: s.scope_value }) })),
-    missing: urls.filter((u) => !caps.has(u)),
+    shared: shared.filter((s) => sharedCaps.has(s.url)).map((s) => ({ capture: sharedCaps.get(s.url)!, scope: s.label, direct: s.direct })),
+    missing: [...urls, ...shared.map((s) => s.url)].filter((u) => !caps.has(u) && !sharedCaps.has(u)),
   }
 }
 
@@ -106,6 +107,16 @@ export function capturesText(evidence: Evidence, budget = 60_000): string {
     used += room
   }
   for (const c of evidence.own) add(`=== Page about this entity: ${c.url} (captured ${c.method === 'extension' ? 'by the operator with the extension' : 'automatically'}) ===`, c.text)
-  for (const s of evidence.shared) add(`=== Shared page for ${s.scope}: ${s.capture.url}. It describes the scope, not this entity. ===`, s.capture.text)
+  for (const s of evidence.shared) {
+    const head = s.direct
+      ? `=== Library page linked to this entity: ${s.capture.url}. It may cover more than this entity; use what applies to it. ===`
+      : `=== Library page for ${s.scope}: ${s.capture.url}. It describes that group or scope, not this entity alone. ===`
+    add(head, s.capture.text)
+  }
   return out.join('\n\n')
+}
+
+/** Whether there is any captured page to write from: the row's own or one from the library. */
+export function hasEvidence(evidence: Evidence): boolean {
+  return evidence.own.length > 0 || evidence.shared.length > 0
 }

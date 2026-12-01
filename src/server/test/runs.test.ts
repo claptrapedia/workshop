@@ -142,7 +142,7 @@ describe('runs', () => {
 
   test('a full run captures each shared URL once, skips an unchanged source and drafts each item', async () => {
     const shared = 'https://borderlands.fandom.com/wiki/Maliwan'
-    src.addShared(shared, { kind: 'group', value: 'weapon' })
+    src.linkPage(src.addToLibrary(shared).pageId, { kind: 'group', value: 'weapon' })
     const [a, b] = smgs
     for (const s of [a!, b!]) {
       sql('DELETE FROM sources WHERE candidate_id = ?', s.id)
@@ -216,7 +216,11 @@ describe('runs', () => {
     assert.equal(items(runs.startRun('draft', { kind: 'item', id: c.id }, true)).length, 1, 'Redo writes it again')
     await finish()
     sql('DELETE FROM sources WHERE candidate_id = ?', smgs[3]!.id)
-    assert.equal(items(runs.startRun('draft', { kind: 'item', id: smgs[3]!.id }, true)).length, 0, 'a row with no kept pages is skipped, even with Redo')
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: smgs[3]!.id }, true)).length, 1, 'a row with no own page is drafted from the library page Weapons uses')
+    runs.cancelRun()
+    await runs.stopAllRuns()
+    sql('DELETE FROM library_links')
+    assert.equal(items(runs.startRun('draft', { kind: 'item', id: smgs[3]!.id }, true)).length, 0, 'a row with no pages at all is skipped, even with Redo')
     await finish()
 
     // Queue: only approved drafts, once per revision. Approved drafts are never rewritten.

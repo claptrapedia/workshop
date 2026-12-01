@@ -10,7 +10,7 @@ import { clearChunkCache } from '../library.ts'
 
 /**
  * A snapshot is the whole workshop store as a zip: the unzipped extract, the SQLite store
- * (working set, removals, corrections, drafts, sources, shared sources, captures, change
+ * (working set, removals, corrections, drafts, sources, the page library, captures, change
  * signals, the queue, export history, manual names) and activity.jsonl.
  * It is not the app source, the card images, the catalogue database or the previous-store copy.
  */
@@ -18,7 +18,7 @@ import { clearChunkCache } from '../library.ts'
 export const MARKER = 'claptrapedia-workshop-snapshot.json'
 export const SNAPSHOT_KIND = 'claptrapedia-workshop-snapshot'
 const REQUIRED = ['workshop.sqlite', 'extract/manifest.json', 'activity.jsonl']
-const REQUIRED_TABLES = ['candidates', 'corrections', 'drafts', 'sources', 'shared_sources', 'captures', 'queue', 'exports']
+const REQUIRED_TABLES = ['candidates', 'corrections', 'drafts', 'sources', 'captures', 'queue', 'exports']
 
 let stopHook: () => Promise<void> = async () => {}
 export function setStopHook(fn: () => Promise<void>): void {

@@ -60,7 +60,7 @@ Rules:
 - A common item with no page of its own may use an overview page of that kind, and one specific example page that works the same way.
 - The page must be about Borderlands 1, not Borderlands 2, 3, the Pre-Sequel or Tiny Tina. Fandom pages for Borderlands 1 often end in _(Borderlands). LootLemon Borderlands 1 item pages end in -bl1.
 - Do not return a search page, a category page, a list of many unrelated things, or a homepage.
-${row.group === 'base' || row.group === 'manufacturer' || row.group === 'character' || row.group === 'skill' ? '- This entry is itself a shared thing (a class, an element, a manufacturer, a skill and so on), so its own page is the page about that thing.' : '- Do not return an element, manufacturer or general mechanics page here. Those are shared pages and are handled separately.'}
+${row.group === 'base' || row.group === 'manufacturer' || row.group === 'character' || row.group === 'skill' ? '- This entry is itself a shared thing (a class, an element, a manufacturer, a skill and so on), so its own page is the page about that thing.' : '- Do not return an element, manufacturer or general mechanics page here. Those go in the page library and are handled separately.'}
 - For an item, the wiki often keeps example item cards (level, damage, accuracy, fire rate, magazine, capacity) on the article's Talk page. When the article says examples are on the talk page, or the talk page holds item cards, include that Talk page as well.
 - Keep every page that is about this entity: its own page on each site, a Talk page with its example cards, a Mechanics or other subpage of its article, and for a common item the overview of its kind plus one example. There is no fixed number; some entities have one page and some have five.
 - A common (non-unique) weapon or item is often named by the title or prefix the game gives a whole group of them: Havoc is the title of fire-rate support machine guns. The wiki usually has a page for that title as a weapon line, and that page is this entity's own page; keep it alongside any overview page of the titles. Check LootLemon as well, though it rarely has a page for a common item.
@@ -140,7 +140,7 @@ export async function findPages(id: string): Promise<FindResult> {
     const added = addSource(id, url, 'agent', scopes, page.why)
     if (added === 'added' || added === 'exists') out.stored.push(url)
     else if (added === 'rejected') out.rejected.push(url)
-    else if (added === 'shared') out.shared.push(url)
+    else if (added === 'library') out.shared.push(url)
   }
   // A page that names this entity's own game part is its page, whatever the agent judged.
   for (const c of candidates) {

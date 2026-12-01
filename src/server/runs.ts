@@ -6,7 +6,7 @@ import { capturesFor, getCapture, markChecked, markRecapture, siteOf, SITE_LABEL
 import { wikiRevision, wikiTitle } from './sources/wiki.ts'
 import { render } from './sources/browser.ts'
 import { extractFacts, factsHash, htmlToText } from './sources/text.ts'
-import { activeUrls, matchingShared, scopeLabel, scopesOf, sharedRows } from './research/sources.ts'
+import { activeUrls, libraryPages, libraryUrls, matchingLibrary, scopesOf } from './research/sources.ts'
 import { draftInputsHash, getDraft } from './research/drafts.ts'
 import { gatherEvidence } from './research/evidence.ts'
 import { inputsHash } from './research/write.ts'
@@ -162,8 +162,13 @@ export function itemsFor(scope: Scope, job: Job): { ids: string[]; label: string
 }
 
 const JOB_NAME: Record<Job, string> = { find: 'Find pages', draft: 'Write drafts', queue: 'Add to queue', full: 'Full run', check: 'Check for updates' }
+/** Every page a row has to write from: its own, then the library pages it gets. */
+function pageUrls(row: Row): string[] {
+  return [...new Set([...activeUrls(row.id), ...libraryUrls(row)])]
+}
+
 /** Why a phase skipped rows, for the line at the end of a run. */
-const SKIP_REASON: Partial<Record<Job, string>> = { find: 'already found', draft: 'already drafted, approved or no kept pages', queue: 'already queued or not approved' }
+const SKIP_REASON: Partial<Record<Job, string>> = { find: 'already found', draft: 'already drafted, approved or no pages of its own or from the library', queue: 'already queued or not approved' }
 
 function queued(id: string): boolean {
   const d = getDraft(id)
@@ -176,7 +181,8 @@ export function phaseSkips(id: string, job: Job, redo: boolean): boolean {
   if (job === 'draft') {
     const d = getDraft(id)
     if (d?.status === 'approved') return true
-    if (activeUrls(id).length === 0) return true
+    const row = findRow(id)
+    if (!row || pageUrls(row).length === 0) return true
     return !redo && !!d
   }
   if (job === 'queue') return getDraft(id)?.status !== 'approved' || queued(id)
@@ -334,17 +340,18 @@ async function fullItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'fa
     log({ level: 'note', action: 'run', candidate_id: id, message: `${row.name} · the revision is approved. The run leaves it.` })
     return 'skipped'
   }
-  if (activeUrls(id).length === 0) {
+  // Find pages when the row has no page of its own, unless it was found before and the library gives it pages.
+  if (activeUrls(id).length === 0 && !(libraryUrls(row).length && one('SELECT 1 FROM finds WHERE candidate_id = ?', id))) {
     step(r.id, 'finding pages')
     const found = await findWithReport(id)
     if (found.hard) throw new HardStop(found.message)
-    if (!found.ok || activeUrls(id).length === 0) return 'failed'
+    if (!found.ok || pageUrls(row).length === 0) return 'failed'
   }
   // Shared URLs are captured once in the run, then the later items reuse them.
   const sharedDone = new Set(JSON.parse(getRun(r.id).shared_done) as string[])
-  for (const s of matchingShared(scopesOf(row, draft?.data ?? null))) {
+  for (const s of matchingLibrary(scopesOf(row, draft?.data ?? null))) {
     if (sharedDone.has(s.url)) continue
-    await captureIfNeeded(s.url, { candidateId: null, name: `Shared · ${scopeLabel({ kind: s.scope_kind, value: s.scope_value })}` }, refetch, r.id)
+    await captureIfNeeded(s.url, { candidateId: null, name: `Library · ${s.label}` }, refetch, r.id)
     sharedDone.add(s.url)
     update(r.id, { shared_done: JSON.stringify([...sharedDone]) })
   }
@@ -370,7 +377,7 @@ async function fullItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'fa
       log({ level: 'warning', action: 'find', candidate_id: id, message: `${row.name} · the links on its pages were not checked. ${(error as Error).message}`, detail: (error as Error).stack })
     }
   }
-  const caps = capturesFor(activeUrls(id))
+  const caps = capturesFor(pageUrls(row))
   if (!caps.size) return 'failed'
   const unchanged = draft && !anyCaptured && draftInputsHash(id) === safeInputsHash(id)
   if (unchanged) {
@@ -408,12 +415,12 @@ async function draftItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'f
   if (!DRAFTABLE.has(row.group)) return 'skipped'
   const draft = getDraft(id)
   if (draft?.status === 'approved') return 'skipped'
-  if (activeUrls(id).length === 0) return 'skipped'
+  if (pageUrls(row).length === 0) return 'skipped'
   const refetch = r.refetch === 1
   const sharedDone = new Set(JSON.parse(getRun(r.id).shared_done) as string[])
-  for (const s of matchingShared(scopesOf(row, draft?.data ?? null))) {
+  for (const s of matchingLibrary(scopesOf(row, draft?.data ?? null))) {
     if (sharedDone.has(s.url)) continue
-    await captureIfNeeded(s.url, { candidateId: null, name: `Shared · ${scopeLabel({ kind: s.scope_kind, value: s.scope_value })}` }, refetch, r.id)
+    await captureIfNeeded(s.url, { candidateId: null, name: `Library · ${s.label}` }, refetch, r.id)
     sharedDone.add(s.url)
     update(r.id, { shared_done: JSON.stringify([...sharedDone]) })
   }
@@ -422,7 +429,7 @@ async function draftItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'f
     if (stopRequests.has(r.id)) break
     if ((await captureIfNeeded(url, { candidateId: id, name: row.name }, refetch, r.id)) === 'failed') failures++
   }
-  if (!capturesFor(activeUrls(id)).size) return 'failed'
+  if (!capturesFor(pageUrls(row)).size) return 'failed'
   step(r.id, `waiting on the agent: writing the ${row.name} draft`)
   const written = await writeWithReport(id, (label) => step(r.id, label.replace(/^Waiting on the agent: /, 'waiting on the agent: ')))
   if (written.hard) throw new HardStop(written.message)
@@ -447,10 +454,10 @@ function queueItem(id: string): 'done' | 'skipped' {
 /* Check for updates                                                   */
 /* ------------------------------------------------------------------ */
 
-/** Every saved URL once: each item's own pages, then each shared URL. */
+/** Every saved URL once: each item's own pages, then each library page. */
 export function checkTargets(): string[] {
   const own = all<{ url: string }>(`SELECT DISTINCT url FROM sources WHERE state = 'active' ORDER BY url`).map((r) => r.url)
-  const shared = sharedRows().map((r) => r.url)
+  const shared = libraryPages().map((r) => r.url)
   return [...new Set([...own, ...shared])].filter((u) => getCapture(u))
 }
 

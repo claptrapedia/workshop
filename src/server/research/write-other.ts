@@ -1,7 +1,7 @@
 import { runAgentJson } from '../agents/run.ts'
 import { vocab, type Vocab } from '../catalogue/db.ts'
 import { schemaForPrompt } from '../catalogue/schema.ts'
-import { capturesText, describeRow, gatherEvidence } from './evidence.ts'
+import { capturesText, describeRow, gatherEvidence, hasEvidence } from './evidence.ts'
 import { saveProposal } from './drafts.ts'
 import { NoEvidence, STYLE, deps, inputsHash, originDlc, type WriteResult } from './write.ts'
 import { slugify } from '../../shared/vocab.ts'
@@ -101,7 +101,7 @@ export async function writeOtherDraft(id: string, onStep?: (label: string) => vo
     const { writeBaseDraftForCandidate } = await import('./base.ts')
     return writeBaseDraftForCandidate(id, onStep)
   }
-  if (!evidence.own.length) throw new NoEvidence(`${row.name} has no captured page of its own. Find pages and capture one first.`)
+  if (!hasEvidence(evidence)) throw new NoEvidence(`${row.name} has no captured page, of its own or from the library. Find pages, or add one from the library, and capture it first.`)
   const v = await deps.vocab()
   const slug = slugify(row.name)
   const published = await deps.published(TABLE[kind], row.name, slug)

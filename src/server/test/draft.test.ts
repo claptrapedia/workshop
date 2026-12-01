@@ -60,29 +60,32 @@ describe('Find pages', () => {
   })
 })
 
-describe('shared sources', () => {
-  test('Share with moves a URL onto one scope, takes it off the item and keeps the capture', () => {
+describe('library pages', () => {
+  test('Move to library takes a URL off the item and keeps the capture; an element can use it', () => {
     src.addSource(hellfire, FIRE, 'operator', [])
     cap.saveCapture({ url: FIRE, text: 'Incendiary\nBurns over time.\nDamage over time: 3 seconds', method: 'fetch', signal: null })
-    src.shareSource(hellfire, FIRE, { kind: 'element', value: 'incendiary' })
+    src.moveToLibrary(hellfire, FIRE)
     assert.ok(!src.activeUrls(hellfire).includes(FIRE))
-    assert.equal(src.sharesOf(FIRE)[0]?.scope_value, 'incendiary')
+    const page = src.pageByUrl(FIRE)!
+    src.linkPage(page.id, { kind: 'element', value: 'incendiary' })
     assert.ok(cap.getCapture(FIRE))
-    assert.throws(() => src.shareSource(hellfire, FIRE, { kind: 'element', value: 'incendiary' }), /already shared with Element · incendiary/)
+    assert.throws(() => src.linkPage(page.id, { kind: 'element', value: 'incendiary' }), /Element · incendiary already uses this page/)
+    // Only the element uses it from here on, so the drafts below reach it through the element.
+    src.unlink(src.linksOf(page.id).find((l) => l.target_kind === 'item')!.id)
   })
 
-  test('Find pages leaves a URL that is shared for a matching scope shared', async () => {
+  test('Find pages links a URL that is in the library instead of storing it as an own page', async () => {
     const row = lib.findRow(hellfire)!
     const scopes = src.scopesOf(row, { kind: 'item', elements: [{ element_id: 'incendiary', multiplier_min: 4, multiplier_max: 4 }], manufacturers: ['maliwan'] } as ItemDraft)
     assert.ok(scopes.some((s) => s.kind === 'element' && s.value === 'incendiary'))
     assert.ok(scopes.some((s) => s.kind === 'group' && s.value === 'weapon/smg'))
-    assert.equal(src.addSource(hellfire, FIRE, 'agent', scopes), 'shared')
+    assert.equal(src.addSource(hellfire, FIRE, 'agent', scopes), 'library')
     assert.ok(!src.activeUrls(hellfire).includes(FIRE))
   })
 
-  test('a rejection on one item does not reject the URL on its scope', () => {
+  test('a rejection on one item does not take the URL out of the library', () => {
     src.rejectSource(hellfire, FIRE)
-    assert.ok(src.sharesOf(FIRE).length)
+    assert.ok(src.pageByUrl(FIRE))
     getDb().prepare('DELETE FROM sources WHERE url = ?').run(FIRE)
   })
 })
@@ -119,8 +122,8 @@ const PROSE = {
 }
 
 describe('the weapon draft', () => {
-  test('a draft needs the item own captured page; a shared capture does not stand in', async () => {
-    await assert.rejects(() => write.writeItemDraft(hellfire), /no captured page of its own/)
+  test('a draft needs a captured page, its own or one from the library it gets', async () => {
+    await assert.rejects(() => write.writeItemDraft(hellfire), /no captured page, of its own or from the library/)
   })
 
   test('the agent writes the draft; the app stores its sentences as returned, trimmed', async () => {
@@ -137,12 +140,12 @@ describe('the weapon draft', () => {
     assert.ok(d.conflicts.some((c) => /not-a-brand/.test(c)))
     assert.deepEqual(d.stat_ranges.map((s) => s.card_stat_id), ['accuracy'], 'damage is never a stat range')
     assert.equal(d.flavours[0]!.summary, 'Every shot ignites the target.')
-    assert.deepEqual(d.references, [WIKI], 'a captured own page is a reference; a shared URL is not')
+    assert.deepEqual(d.references, [WIKI], 'a captured own page is a reference; a library page through an element is not')
     assert.deepEqual(d.aliases, ['HellFire'].filter(() => lib.findRow(hellfire)!.name !== 'HellFire'))
     assert.equal(drafts.getDraft(hellfire)!.model, 'claude-sonnet-5-5')
   })
 
-  test('the draft includes the matching shared capture as evidence', () => {
+  test('the draft includes the library page its element gets as evidence', () => {
     const ev = gatherEvidence(hellfire)
     assert.ok(ev.shared.some((s) => s.capture.url === FIRE))
     assert.ok(ev.own.every((c) => c.url !== FIRE))

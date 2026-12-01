@@ -6,7 +6,7 @@ import { useAction } from '../work.tsx'
 import { C, MONO } from '../theme.ts'
 import { Chip, Kicker, PageHeader, Panel } from '../ui/kit.tsx'
 import { SourceRow, type CaptureSummary } from '../ui/sources.tsx'
-import { SharedSources } from './SharedSources.tsx'
+import { PageLibrary } from './PageLibrary.tsx'
 import { ExtensionPanel } from './ExtensionPanel.tsx'
 
 type Proof = { kind: 'wiki' | 'lootlemon'; url: string; method: string; at: string; ok: boolean; summary: string; facts: string[]; revid?: number; plainGet?: { status: number; bytes: number; articleText: number } }
@@ -58,7 +58,7 @@ export default function Sources() {
       <PageHeader
         step="Sources"
         title="Sources and proofs"
-        description="Both external sources are proved before the first catalogue item, and the method that worked is the one Fetch keeps using. Shared pages are captured once and apply to every item that matches their scope."
+        description="Both external sources are proved before the first catalogue item, and the method that worked is the one Fetch keeps using. Pages in the page library are captured once and read by every row that uses them."
         meta={
           <>
             <Chip tone={wiki?.ok ? 'signal' : 'muted'}>wiki {wiki?.ok ? 'proved' : 'not proved'}</Chip>
@@ -70,7 +70,7 @@ export default function Sources() {
         <ProofPanel kind="wiki" title="Wiki proof" url={wiki?.url ?? WIKI_URL} proof={wiki} capture={data?.captures[wiki?.url ?? WIKI_URL] ?? null} accent={C.violet} icon={<Globe />} />
         <ProofPanel kind="lootlemon" title="LootLemon proof" url={ll?.url ?? LL_URL} proof={ll} capture={data?.captures[ll?.url ?? LL_URL] ?? null} accent={C.orange} icon={<MonitorPlay />} />
       </Box>
-      <SharedSources />
+      <PageLibrary />
       <ExtensionPanel />
     </Box>
   )

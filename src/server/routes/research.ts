@@ -3,7 +3,7 @@ import { findRow, groupTree, workingRows } from '../library.ts'
 import { vocab, CatalogueDown } from '../catalogue/db.ts'
 import { AgentFailed, AgentMissing, attemptsText } from '../agents/run.ts'
 import { AGENTS } from '../agents/choice.ts'
-import { SCOPE_KINDS, addShared, addSource, alsoShare, moveSharedDown, moveSharedUp, rejectSource, removeShared, restoreSource, scopeLabel, scopesOf, shareSource, shareUp, sharedView, sourcesView, type Scope, type ScopeKind, type ShareOutcome } from '../research/sources.ts'
+import { SCOPE_KINDS, addSource, addToLibrary, libraryView, linkPage, moveToLibrary, rejectSource, restoreSource, scopeLabel, scopesOf, sourcesView, takeOut, unlink, type LibraryOutcome, type Scope, type ScopeKind } from '../research/sources.ts'
 import { findPages } from '../research/find.ts'
 import { NoEvidence, writeDraft } from '../research/write.ts'
 import { DraftLocked, approveDraft, editDraft, getDraft, unapproveDraft } from '../research/drafts.ts'
@@ -22,12 +22,12 @@ function row(id: string) {
 function scopeFrom(body: { scope?: { kind?: string; value?: string } }): Scope {
   const kind = body.scope?.kind as ScopeKind | undefined
   const value = body.scope?.value
-  if (!kind || !value || !SCOPE_KINDS.includes(kind)) throw new HttpError(400, 'Choose where to share it: Everything, a group of the Library, an element or a manufacturer.', undefined, false)
+  if (!kind || !value || !SCOPE_KINDS.includes(kind)) throw new HttpError(400, 'Choose who uses it: Everything, a group of the Library, an element, a manufacturer or an item.', undefined, false)
   return { kind, value }
 }
 
-/** Runs a share step; a refusal (already shared above) is a 409 with its reason. */
-function sharing<T>(fn: () => T): T {
+/** Runs a library step; a refusal (already used there, gone) is a 409 with its reason. */
+function libraryStep<T>(fn: () => T): T {
   try {
     return fn()
   } catch (error) {
@@ -37,20 +37,18 @@ function sharing<T>(fn: () => T): T {
 }
 
 const names = (list: { name: string }[]) => (list.length > 6 ? `${list.slice(0, 6).map((r) => r.name).join(', ')} and ${list.length - 6} more` : list.map((r) => r.name).join(', '))
+const rowsWord = (n: number) => `${n} row${n === 1 ? '' : 's'}`
 
-/** The log line for a share step: where it went, which rows lost their own copy, which lower places it folded in. */
-function shareMessage(o: ShareOutcome): string {
-  const parts = [`${o.url} is shared with ${o.label}.`]
-  if (o.removedFrom.length) parts.push(`Removed from ${o.removedFrom.length} row${o.removedFrom.length === 1 ? '' : 's'} that had it as their own page (${names(o.removedFrom)}); they use the shared one now.`)
-  if (o.replaced.length) parts.push(`It replaces the share with ${o.replaced.join(', ')}, which it covers.`)
-  return parts.join(' ')
+/** Logs a library step and refreshes everything that shows library pages. */
+function libraryDone<T extends object>(out: T, message: string, candidateId: string | null = null, detail: string | null = null): T & { message: string } {
+  log({ level: 'success', action: 'library', candidate_id: candidateId, message, detail })
+  invalidate('sources', 'candidate', 'library', 'groups')
+  return { ...out, message }
 }
 
-function shared<T extends ShareOutcome>(o: T, candidateId?: string): T & { message: string } {
-  const message = shareMessage(o)
-  log({ level: 'success', action: 'share', candidate_id: candidateId ?? null, message, detail: o.removedFrom.length ? o.removedFrom.map((r) => `${r.name} · ${r.id}`).join('\n') : null })
-  invalidate('sources', 'candidate', 'shared', 'groups')
-  return { ...o, message }
+function convertedText(o: LibraryOutcome, except?: string): string {
+  const others = o.converted.filter((r) => r.id !== except)
+  return others.length ? ` ${rowsWord(others.length)} that had it as their own page link to it now (${names(others)}).` : ''
 }
 
 /** Find pages for one candidate, with the log line and Needs attention when nothing was found. */
@@ -58,7 +56,7 @@ export async function findWithReport(id: string): Promise<{ ok: boolean; stored:
   const r = row(id)
   try {
     const out = await findPages(id)
-    const message = `${r.name} · finding pages · ${out.stored.length} URL${out.stored.length === 1 ? '' : 's'} stored${out.rejected.length ? `, ${out.rejected.length} rejected earlier and left out` : ''}${out.shared.length ? `, ${out.shared.length} already shared` : ''} (${AGENTS[out.agent as 'claude'].label}, ${out.model}).`
+    const message = `${r.name} · finding pages · ${out.stored.length} URL${out.stored.length === 1 ? '' : 's'} stored${out.rejected.length ? `, ${out.rejected.length} rejected earlier and left out` : ''}${out.shared.length ? `, ${out.shared.length} already in the page library` : ''} (${AGENTS[out.agent as 'claude'].label}, ${out.model}).`
     if (!out.stored.length && !out.shared.length) {
       const why = `No page was found for ${r.name}.${out.noneReason ? ` The agent said: ${out.noneReason}` : ''}`
       setAttention(id, 'find', why, out.dropped.map((d) => `${d.url}: ${d.why}`).join('\n') || null)
@@ -135,7 +133,7 @@ export function researchRoutes(router: Router): void {
     const r = row(ctx.params.id!)
     const { url } = (await ctx.body()) as { url?: string }
     const result = addSource(r.id, String(url ?? ''), 'operator', scopesOf(r, getDraft(r.id)?.data ?? null))
-    log({ level: result === 'added' ? 'success' : 'note', action: 'source', candidate_id: r.id, message: result === 'added' ? `${r.name} · ${url} stored.` : result === 'shared' ? `${url} is already shared for a scope ${r.name} matches. It stays shared.` : `${r.name} already has ${url}.` })
+    log({ level: result === 'added' || result === 'library' ? 'success' : 'note', action: 'source', candidate_id: r.id, message: result === 'added' ? `${r.name} · ${url} stored.` : result === 'library' ? `${url} is in the page library. ${r.name} uses it from there.` : `${r.name} already has ${url}.` })
     invalidate('sources', 'candidate')
     return { result }
   })
@@ -158,18 +156,20 @@ export function researchRoutes(router: Router): void {
     return { ok: true }
   })
 
-  router.post('/api/candidates/:id/sources/share', async (ctx) => {
-    const r = row(ctx.params.id!)
-    const body = (await ctx.body()) as { url?: string; scope?: { kind?: string; value?: string } }
-    const scope = scopeFrom(body)
-    return shared(sharing(() => shareSource(r.id, String(body.url), scope)), r.id)
-  })
-
-  // ↑ on an own page: share it with the lowest group the row sits in.
-  router.post('/api/candidates/:id/sources/up', async (ctx) => {
+  // Move to library: the page leaves the row's own pages, goes in the library, and the row links to it.
+  router.post('/api/candidates/:id/sources/library', async (ctx) => {
     const r = row(ctx.params.id!)
     const { url } = (await ctx.body()) as { url?: string }
-    return shared(sharing(() => shareUp(r.id, String(url))), r.id)
+    const o = libraryStep(() => moveToLibrary(r.id, String(url ?? '')))
+    return libraryDone(o, `${o.url} moved to the page library. ${r.name} uses it from there.${convertedText(o, r.id)}`, r.id, o.converted.length > 1 ? o.converted.map((c) => `${c.name} · ${c.id}`).join('\n') : null)
+  })
+
+  // Add from library: this row uses a library page.
+  router.post('/api/candidates/:id/library', async (ctx) => {
+    const r = row(ctx.params.id!)
+    const { pageId } = (await ctx.body()) as { pageId?: number }
+    const o = libraryStep(() => linkPage(Number(pageId), { kind: 'item', value: r.id }))
+    return libraryDone(o, `${r.name} uses ${o.url} from the page library.`, r.id)
   })
 
   router.post('/api/candidates/:id/find', (ctx) => {
@@ -184,14 +184,17 @@ export function researchRoutes(router: Router): void {
 
   router.post('/api/candidates/:id/fetch-all', (ctx) => {
     const r = row(ctx.params.id!)
-    const urls = sourcesView(r.id, []).own.map((s) => s.url)
+    // Its own pages, then the library pages it gets.
+    const view = sourcesView(r.id, scopesOf(r, getDraft(r.id)?.data ?? null))
+    const urls = [...view.own.map((s) => s.url), ...view.library.map((s) => s.url)]
     return task(`Fetching ${urls.length} page${urls.length === 1 ? '' : 's'} for ${r.name}`, async (bar) => {
       let i = 0
       const results = []
       for (const url of urls) {
         bar.label(`Fetching the ${r.name} ${url.includes('fandom') ? 'wiki' : url.includes('lootlemon') ? 'LootLemon' : ''} page`)
         bar.progress(i++ / urls.length)
-        results.push(await fetchWithReport(url, { candidateId: r.id, name: r.name }))
+        const fromLibrary = !view.own.some((s) => s.url === url)
+        results.push(await fetchWithReport(url, fromLibrary ? { candidateId: null, name: `Library · ${r.name}` } : { candidateId: r.id, name: r.name }))
       }
       return results
     })
@@ -237,34 +240,32 @@ export function researchRoutes(router: Router): void {
     return saved
   })
 
-  router.get('/api/shared', () => sharedView(workingRows()))
+  router.get('/api/library', () => libraryView(workingRows()))
 
-  router.post('/api/shared', async (ctx) => {
-    const body = (await ctx.body()) as { url?: string; scope?: { kind?: string; value?: string } }
-    const scope = scopeFrom(body)
-    return shared(sharing(() => addShared(String(body.url ?? ''), scope)))
+  router.post('/api/library', async (ctx) => {
+    const { url } = (await ctx.body()) as { url?: string }
+    const o = libraryStep(() => addToLibrary(String(url ?? '')))
+    return libraryDone(o, `${o.url} added to the page library.${convertedText(o)}`)
   })
 
-  router.post('/api/shared/:id/up', (ctx) => shared(sharing(() => moveSharedUp(Number(ctx.params.id)))))
-
-  router.post('/api/shared/:id/also', async (ctx) => {
+  // Use a library page for a place (Everything, a group, an element, a brand) or an item.
+  router.post('/api/library/:id/link', async (ctx) => {
     const scope = scopeFrom((await ctx.body()) as { scope?: { kind?: string; value?: string } })
-    return shared(sharing(() => alsoShare(Number(ctx.params.id), scope)))
+    const o = libraryStep(() => linkPage(Number(ctx.params.id), scope))
+    return libraryDone(o, `${o.label} uses ${o.url} from the page library${scope.kind === 'item' ? '' : ': every row under it gets it'}.`, scope.kind === 'item' ? scope.value : null)
   })
 
-  router.post('/api/shared/:id/down', (ctx) => {
-    const o = sharing(() => moveSharedDown(Number(ctx.params.id)))
-    const message = `${o.url} moved back from ${o.label} to ${o.to}.${o.restored.length ? ` ${o.restored.length} row${o.restored.length === 1 ? '' : 's'} got it back as their own page (${names(o.restored)}).` : ''}`
-    log({ level: 'success', action: 'share', message })
-    invalidate('sources', 'candidate', 'shared', 'groups')
-    return { ...o, message }
+  router.post('/api/library/links/:id/unlink', (ctx) => {
+    const o = libraryStep(() => unlink(Number(ctx.params.id)))
+    return libraryDone(o, `${o.label} no longer uses ${o.url}. It stays in the page library.`)
   })
 
-  router.post('/api/shared/:id/remove', (ctx) => {
-    const removed = removeShared(Number(ctx.params.id))
-    log({ level: 'success', action: 'share', message: `${removed?.url ?? 'The shared page'} no longer shared with ${removed?.label ?? 'that place'}. Rows there do not get it as their own page again.` })
-    invalidate('shared', 'sources', 'candidate', 'groups')
-    return { ok: true }
+  // Take out of the library: linked items get it back as their own page; places stop using it.
+  router.post('/api/library/:id/take-out', (ctx) => {
+    const o = libraryStep(() => takeOut(Number(ctx.params.id)))
+    const back = o.restored.length ? ` ${rowsWord(o.restored.length)} got it back as their own page (${names(o.restored)}).` : ''
+    const gone = o.dropped.length ? ` ${o.dropped.join(', ')} no longer use${o.dropped.length === 1 ? 's' : ''} it.` : ''
+    return libraryDone(o, `${o.url} taken out of the page library.${back}${gone}`)
   })
 
   router.get('/api/base', async () => {

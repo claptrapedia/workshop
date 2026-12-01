@@ -1,7 +1,7 @@
 import { runAgentJson } from '../agents/run.ts'
 import { query } from '../catalogue/db.ts'
 import { schemaForPrompt } from '../catalogue/schema.ts'
-import { capturesText, gatherEvidence } from './evidence.ts'
+import { capturesText, gatherEvidence, hasEvidence } from './evidence.ts'
 import { saveProposal } from './drafts.ts'
 import { NoEvidence, STYLE, inputsHash, type WriteResult } from './write.ts'
 import { findRow, type Row } from '../library.ts'
@@ -160,7 +160,7 @@ export async function writeBaseDraft(key: string, onStep?: (label: string) => vo
   const b = cache.get(key)
   if (!b) throw new Error(`There is no published base row ${key}.`)
   const evidence = gatherEvidence(candidateId)
-  if (!evidence.own.length) throw new NoEvidence(`${b.name} has no captured page of its own. Find pages and capture one first.`)
+  if (!hasEvidence(evidence)) throw new NoEvidence(`${b.name} has no captured page, of its own or from the library. Find pages, or add one from the library, and capture it first.`)
   onStep?.(`Waiting on the agent: writing the ${b.name} description`)
   const result = await runAgentJson({ prompt: prompt(b, evidence), step: `writing the ${b.name} description`, candidateId }, (raw) => {
     const r = raw as Record<string, unknown>
