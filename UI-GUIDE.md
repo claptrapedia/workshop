@@ -71,6 +71,8 @@ Groups are collapsed to a header plus a count of `done / needs attention / total
 | Locations | 0 / 0 / 91 |
 | Missions | 0 / 0 / 230 |
 
+Bone Head's row shows the picture at `borderlands/enemies/bandits/bone-head.png`. An enemy with no file has the same quiet dash as an item.
+
 Class mods and artifacts show a second level for Roland, Lilith, Mordecai and Brick. Sample under Lilith: `Catalyst`, `Shock`.
 
 SMG rows:
