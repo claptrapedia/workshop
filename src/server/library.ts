@@ -164,6 +164,7 @@ export function groupTree(rows = workingRows()): GroupNode[] {
     found: list.filter((r) => r.found).length,
     done: list.filter(isDone).length,
     attention: list.filter((r) => r.status === 'needs_attention').length,
+    images: list.filter((r) => r.image).length,
   })
   const nodes: GroupNode[] = []
   const base = { itemType: null, subtype: null, characterId: null, family: null }

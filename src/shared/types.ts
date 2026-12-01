@@ -90,6 +90,8 @@ export type GroupNode = {
   found: number
   done: number
   attention: number
+  /** Rows with a card image. */
+  images: number
   children: GroupNode[]
   /** The rows of a leaf group, by name, for the side rail. */
   items?: { id: string; name: string; status: string }[]

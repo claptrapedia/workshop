@@ -123,7 +123,9 @@ function GroupHeader({ node, depth, open, onToggle, onPhase, redo, library }: { 
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: C.amber }} title="Needs attention">{node.attention}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.mutedFg }} title="Total">{node.total}</Box>
+          <Box component="span" sx={{ color: C.violet }} title="Rows with a card image">{node.images}</Box>
+          <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
+          <Box component="span" sx={{ color: C.primary, fontWeight: 700 }} title="Total">{node.total}</Box>
         </Box>
       </Box>
       <PlaceLibraryButton scope={{ kind: 'group', value: node.key }} label={groupKeyLabel(node.key)} pages={library} />
@@ -409,7 +411,7 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / <Box component="span" sx={{ color: C.violet }}>images</Box> / <Box component="span" sx={{ color: C.primary, fontWeight: 700 }}>total</Box></>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
         {visibleTop.map((node) => {
           const isOpen = openAt(open, node.key)
           return (
