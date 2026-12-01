@@ -24,12 +24,14 @@ import {
 import {
   SnapshotRejected,
   acceptsReset,
-  cancelSnapshot,
   clearGeneratedWork,
-  confirmSnapshot,
-  exportSnapshot,
+  addSnapshotZip,
+  createSnapshot,
+  deleteSnapshot,
+  listSnapshots,
+  reinstateSnapshot,
+  snapshotZip,
   resetStore,
-  stageSnapshot,
 } from '../store/snapshot.ts'
 import { barState, invalidate, log, readActivity, task } from '../work.ts'
 import type { AppState, ExtractInfo } from '../../shared/types.ts'
@@ -247,32 +249,51 @@ export function coreRoutes(router: Router): void {
     return { ok: true }
   })
 
-  router.get('/api/snapshot/export', async (ctx) => {
+  // Snapshots kept by the app: create, list, export as a zip, add a zip from disk, reinstate, delete.
+  router.get('/api/snapshots', () => listSnapshots())
+
+  router.post('/api/snapshots', async (ctx) => {
     requireReady()
-    const out = await task('Writing the snapshot zip', async () => {
+    const { name, description } = (await ctx.body()) as { name?: string; description?: string }
+    return task('Creating the snapshot', async () => {
       await new Promise((r) => setImmediate(r))
-      return exportSnapshot()
+      try {
+        const meta = createSnapshot(String(name ?? ''), String(description ?? ''))
+        log({ level: 'success', action: 'snapshot', message: `Snapshot "${meta.name}" created (${(meta.size / 1048576).toFixed(1)} MB).` })
+        invalidate('snapshots')
+        return meta
+      } catch (error) {
+        if (error instanceof SnapshotRejected) throw new HttpError(400, error.message, undefined, false)
+        throw error
+      }
     })
-    log({ level: 'success', action: 'snapshot', message: `Snapshot exported as ${out.fileName}.` })
-    ctx.res.writeHead(200, {
-      'content-type': 'application/zip',
-      'content-length': out.bytes.length,
-      'content-disposition': `attachment; filename="${out.fileName}"`,
-    })
-    ctx.res.end(Buffer.from(out.bytes))
   })
 
-  router.post('/api/snapshot/stage', async (ctx) => {
-    requireReady()
+  router.get('/api/snapshots/:id/zip', (ctx) => {
+    let out: { fileName: string; file: string }
+    try {
+      out = snapshotZip(String(ctx.params.id))
+    } catch (error) {
+      throw new HttpError(404, (error as Error).message, undefined, false)
+    }
+    const size = fs.statSync(out.file).size
+    log({ level: 'note', action: 'snapshot', message: `Snapshot exported as ${out.fileName}.` })
+    ctx.res.writeHead(200, { 'content-type': 'application/zip', 'content-length': size, 'content-disposition': `attachment; filename="${out.fileName}"` })
+    fs.createReadStream(out.file).pipe(ctx.res)
+  })
+
+  router.post('/api/snapshots/add', async (ctx) => {
     const buf = await ctx.raw(4 * 1024 * 1024 * 1024)
-    return task('Checking the snapshot', async () => {
+    const fileName = new URL(ctx.req.url ?? '/', 'http://x').searchParams.get('name') ?? ''
+    return task('Checking the snapshot zip', async () => {
       const zip = await saveUpload(buf, 'snapshot')
       try {
-        const staged = stageSnapshot(zip)
-        log({ level: 'note', action: 'snapshot', message: `Snapshot from ${staged.created} passed its check. Waiting for confirmation.` })
-        return staged
+        const meta = addSnapshotZip(zip, fileName)
+        log({ level: 'success', action: 'snapshot', message: `Snapshot "${meta.name}" added from ${fileName || 'a zip'}. Reinstate it from the list.` })
+        invalidate('snapshots')
+        return meta
       } catch (error) {
-        const message = error instanceof SnapshotRejected ? `Snapshot refused. ${error.message} The current store is unchanged.` : `The snapshot check failed: ${(error as Error).message}`
+        const message = error instanceof SnapshotRejected ? `Snapshot refused. ${error.message} Nothing was added.` : `The snapshot check failed: ${(error as Error).message}`
         log({ level: 'error', action: 'snapshot', message })
         throw new HttpError(400, message)
       } finally {
@@ -281,20 +302,31 @@ export function coreRoutes(router: Router): void {
     })
   })
 
-  router.post('/api/snapshot/confirm', async (ctx) => {
-    const { token } = (await ctx.body()) as { token?: string }
-    await task('Replacing the workshop store with the snapshot', async () => {
-      await confirmSnapshot(String(token))
+  router.post('/api/snapshots/:id/reinstate', async (ctx) => {
+    const { keepCurrent } = (await ctx.body()) as { keepCurrent?: boolean }
+    const id = String(ctx.params.id)
+    const out = await task('Reinstating the snapshot', async () => {
+      try {
+        return await reinstateSnapshot(id, keepCurrent !== false && storeReady())
+      } catch (error) {
+        if (error instanceof SnapshotRejected) throw new HttpError(400, error.message)
+        throw error
+      }
     })
-    log({ level: 'success', action: 'snapshot', message: 'Snapshot imported. The workshop is back to that snapshot. The store it replaced is kept as the previous copy.' })
-    invalidate('state', 'groups', 'list', 'candidate')
-    return { ok: true }
+    log({ level: 'success', action: 'snapshot', message: `Snapshot "${out.meta.name}" reinstated. The workshop is back to ${new Date(out.meta.created).toLocaleString('en-GB')}.${out.saved ? ` The store before it is kept as "${out.saved.name}".` : ''}` })
+    invalidate('state', 'groups', 'list', 'candidate', 'snapshots')
+    return { ok: true, saved: out.saved }
   })
 
-  router.post('/api/snapshot/cancel', async (ctx) => {
-    const { token } = (await ctx.body()) as { token?: string }
-    cancelSnapshot(String(token))
-    log({ level: 'note', action: 'snapshot', message: 'Snapshot import cancelled. The store is unchanged.' })
+  router.post('/api/snapshots/:id/delete', (ctx) => {
+    let meta
+    try {
+      meta = deleteSnapshot(String(ctx.params.id))
+    } catch (error) {
+      throw new HttpError(404, (error as Error).message, undefined, false)
+    }
+    log({ level: 'note', action: 'snapshot', message: `Snapshot "${meta.name}" deleted.` })
+    invalidate('snapshots')
     return { ok: true }
   })
 

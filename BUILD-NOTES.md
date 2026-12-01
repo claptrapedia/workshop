@@ -223,3 +223,9 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 ## No Maps group
 
 - Map mentions in the extract (the game's internal level names) no longer become candidates. No catalogue table holds maps, no page is about one, and nothing was ever drafted or exported for them. An older store's map rows, and any corrections or Needs attention kept against them, are deleted on open.
+
+## Image enlarge, kept snapshots, stepwise collapse
+
+- A row's card image and a page's item card open in `ImageZoom` (ui/image-zoom.tsx): up to 94% of the screen, the image at its own size or shrunk to fit, never stretched.
+- Snapshots are kept by the app in `data/snapshots/` (outside the store, so reset and reinstate leave them): `<id>.zip` plus `<id>.json` with name, description, time, origin (created, automatic, from a zip), size, extract, counts and the app commit. The zip's marker carries the name and description, so an exported zip added back keeps them. Settings has Create snapshot, Reinstate snapshot and View snapshots (export zip, delete, add a zip from disk). Reinstate can snapshot the current store first (on by default). The old Export and Import snapshot routes are gone.
+- The rail and the Library Groups panel collapse one level per click, deepest first (ui/tree-collapse.ts); Expand opens everything.

@@ -58,6 +58,7 @@ export const KEYS = {
   database: ['database'],
   agents: ['agents'],
   library: ['library'],
+  snapshots: ['snapshots'],
   preview: ['preview'],
 } as const satisfies Record<string, readonly unknown[]>
 

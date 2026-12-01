@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ImageZoom } from '../ui/image-zoom.tsx'
 import { Box, Button, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, ImagePlus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
@@ -77,11 +78,12 @@ function ImagePicker({ item, onClose }: { item: CandidateDetail; onClose: () => 
 
 function CardImage({ item }: { item: CandidateDetail }) {
   const [picking, setPicking] = useState(false)
+  const [zoom, setZoom] = useState(false)
   const act = useAction()
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ position: 'relative', display: 'grid', placeItems: 'center', width: 168, height: 168, overflow: 'hidden', borderRadius: '5.6px', border: '1px solid rgba(35,41,52,0.7)', bgcolor: 'rgba(0,0,0,0.4)' }}>
-        {item.image ? <Box component="img" src={`/img/${item.image}`} alt={item.name} sx={{ width: '100%', height: '100%', objectFit: 'contain', p: 1 }} /> : <Box component="span" sx={{ fontFamily: MONO, fontSize: 28, lineHeight: 1, color: 'rgba(159,171,188,0.3)' }}>–</Box>}
+        {item.image ? <Box component="img" src={`/img/${item.image}`} alt={item.name} title="Click to enlarge" onClick={() => setZoom(true)} sx={{ width: '100%', height: '100%', objectFit: 'contain', p: 1, cursor: 'zoom-in' }} /> : <Box component="span" sx={{ fontFamily: MONO, fontSize: 28, lineHeight: 1, color: 'rgba(159,171,188,0.3)' }}>–</Box>}
         <Box component="span" sx={{ position: 'absolute', left: 8, right: 8, bottom: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'center', fontFamily: MONO, fontSize: 11, color: 'rgba(159,171,188,0.6)' }}>
           {item.image ?? 'no file'}
         </Box>
@@ -91,6 +93,7 @@ function CardImage({ item }: { item: CandidateDetail }) {
         <Button variant="text" size="small" startIcon={<RefreshCw />} onClick={() => void act(() => post('/api/images/refresh'))} sx={{ fontSize: 13 }}>Refresh images</Button>
       </Box>
       {picking && <ImagePicker item={item} onClose={() => setPicking(false)} />}
+      {zoom && item.image && <ImageZoom src={`/img/${item.image}`} alt={item.name} caption={`${item.name} · ${item.image}`} onClose={() => setZoom(false)} />}
     </Box>
   )
 }

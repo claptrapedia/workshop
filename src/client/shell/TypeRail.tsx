@@ -1,12 +1,13 @@
 import { usePersisted } from '../persist.ts'
 import { Box, Collapse } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { Bomb, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircuitBoard, Factory, Flag, Gem, Map as MapIcon, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
+import { Bomb, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircuitBoard, Factory, Flag, Gem, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { KEYS, get } from '../api.ts'
 import { C, EASE, GROUP_HUE, MONO, STATUS, STATUS_LABEL } from '../theme.ts'
 import { Kicker, MonoButton, IconTile } from '../ui/kit.tsx'
 import type { GroupNode } from '../../shared/types.ts'
+import { anyOpen as anyTreeOpen, collapseStep, expandAll as openAll } from '../ui/tree-collapse.ts'
 
 export const GROUP_ICON: Record<string, typeof Swords> = {
   weapon: Swords,
@@ -18,7 +19,6 @@ export const GROUP_ICON: Record<string, typeof Swords> = {
   character: Users,
   location: MapPin,
   mission: Flag,
-  map: MapIcon,
   skill: Sparkles,
   manufacturer: Factory,
   other: Layers,
@@ -69,19 +69,13 @@ export default function TypeRail() {
   const selected = location.pathname === '/' ? params.get('group') : null
   const current = location.pathname.startsWith('/items/') ? decodeURIComponent(location.pathname.slice('/items/'.length)) : null
   const total = groups.reduce((sum, g) => sum + g.total, 0)
-  const anyOpen = Object.values(open).some(Boolean)
+  const anyOpen = anyTreeOpen(groups, (key) => !!open[key])
 
   const pick = (key: string) => navigate(`/?group=${encodeURIComponent(key)}`)
   const pickItem = (id: string) => navigate(`/items/${encodeURIComponent(id)}`)
   const toggle = (key: string) => setOpen((m) => ({ ...m, [key]: !m[key] }))
-  const expandAll = () => {
-    const all: Record<string, boolean> = {}
-    for (const g of groups) {
-      all[g.key] = true
-      for (const k of g.children) all[k.key] = true
-    }
-    setOpen(all)
-  }
+  const expandAll = () => setOpen(openAll(groups))
+  const collapse = () => setOpen((m) => collapseStep(m, groups, (k) => !!m[k]))
 
   return (
     <Box component="aside" sx={{ display: { xs: 'none', lg: 'flex' }, height: '100%', width: 300, flexShrink: 0, flexDirection: 'column', borderRight: '1px solid rgba(35,41,52,0.6)', bgcolor: 'rgba(7,9,14,0.7)' }}>
@@ -90,7 +84,7 @@ export default function TypeRail() {
           <Kicker>Item types</Kicker>
           <Box className="tnum" sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.mutedFg }}>{total.toLocaleString('en-GB')} records</Box>
         </Box>
-        <MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyOpen ? setOpen({}) : expandAll())}>
+        <MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyOpen ? collapse() : expandAll())} title={anyOpen ? 'Closes the deepest open level; click again for the next level up' : 'Opens every type and subtype'}>
           {anyOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
           {anyOpen ? 'Collapse' : 'Expand'}
         </MonoButton>

@@ -50,7 +50,7 @@ function Viewer({ image, onClose }: { image: SourceImage; onClose: () => void })
       </Box>
       <Box sx={{ display: 'grid', placeItems: 'center', p: 2, background: CHECKER, minWidth: { md: 480 } }}>
         {image.url ? (
-          <Box component="img" src={image.url} alt={image.alt ?? ''} sx={{ maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain' }} />
+          <Box component="img" src={image.url} alt={image.alt ?? ''} sx={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '78vh', objectFit: 'contain' }} />
         ) : (
           <Box sx={{ p: 4, textAlign: 'center', color: C.amber, fontSize: 14 }}>{image.error ?? 'Not downloaded.'}</Box>
         )}

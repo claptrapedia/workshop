@@ -7,6 +7,7 @@ import { openSource } from '../extension.ts'
 import { useAction, useWork } from '../work.tsx'
 import { C, MONO } from '../theme.ts'
 import { Chip, CopyAction, Kicker, MonoButton, TextAction, type Tone } from './kit.tsx'
+import { ImageZoom } from './image-zoom.tsx'
 
 export type CaptureSummary = {
   method: 'fetch' | 'extension'
@@ -40,6 +41,7 @@ export type CardSummary = { image: string; src: string; reading: CardReading | n
 
 /** The item card image the app saved from a page, and what the agent read off it. */
 export function CardView({ card }: { card: CardSummary }) {
+  const [zoom, setZoom] = useState(false)
   const r = card.reading
   const stats: [string, string | number | null][] = r
     ? [
@@ -55,9 +57,10 @@ export function CardView({ card }: { card: CardSummary }) {
     : []
   return (
     <Box sx={{ mt: 1, display: 'flex', gap: 1.5, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-      <Box component="a" href={card.src} target="_blank" rel="noreferrer" sx={{ flex: '0 0 auto', lineHeight: 0, border: '1px solid rgba(35,41,52,0.7)' }} title="The item card image the roll is read from">
+      <Box component="button" type="button" onClick={() => setZoom(true)} sx={{ flex: '0 0 auto', lineHeight: 0, p: 0, bgcolor: 'transparent', border: '1px solid rgba(35,41,52,0.7)', cursor: 'zoom-in' }} title="The item card image the roll is read from. Click to enlarge">
         <Box component="img" src={card.image} alt="Item card" sx={{ display: 'block', width: 220, maxWidth: '100%', height: 'auto' }} />
       </Box>
+      {zoom && <ImageZoom src={card.image} alt="Item card" caption={`Item card · ${card.src}`} onClose={() => setZoom(false)} />}
       <Box sx={{ minWidth: 140, flex: 1 }}>
         <Kicker>item card · {r ? 'read' : 'not read yet'}</Kicker>
         {r ? (

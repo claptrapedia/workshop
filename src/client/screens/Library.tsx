@@ -3,7 +3,7 @@ import { usePersisted } from '../persist.ts'
 import { Box, Button, InputBase, Switch, Tooltip } from '@mui/material'
 import { PhaseGroup, PhaseToolbar, REDO, RedoHelp, redoTip, type Phase } from '../ui/phases.tsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ChevronRight, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
+import { CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -12,6 +12,7 @@ import { Chip, DataChip, Kicker, MonoButton, PageHeader, Panel, TextAction } fro
 import { groupKey, groupKeyLabel, topGroup } from '../../shared/groups.ts'
 import { STATUS_FILTERS, originLabel } from '../../shared/vocab.ts'
 import type { GroupNode, ListRow } from '../../shared/types.ts'
+import { anyOpen, collapseStep, expandAll } from '../ui/tree-collapse.ts'
 import { PlaceLibraryButton, useLibrary, type LibraryPage } from '../ui/library-pages.tsx'
 
 function useRows(q: string, status: string | null) {
@@ -311,6 +312,8 @@ export default function Library() {
 
   const renderRows = (key: string) => (byGroup.get(key) ?? []).map((r) => <Row key={r.id} row={r} current={r.id === runCurrent || r.id === flash} onDuplicate={(dup) => reveal(dup.id, dup.group)} redo={redo} onPhase={(job) => start(job, { kind: 'item', id: r.id })} />)
 
+  const openAt = (m: Record<string, boolean>, key: string) => (filtering ? m[key] !== false : !!m[key])
+  const anyGroupOpen = anyOpen(groups, (k) => openAt(open, k))
   const visibleTop = groups.filter((g) => !filtering || (byGroup.get(g.key)?.length ?? 0) > 0 || g.children.some((c) => (byGroup.get(c.key)?.length ?? 0) > 0))
 
   return (
@@ -373,9 +376,9 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyGroupOpen ? setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k))) : setOpen(expandAll(groups)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Opens every type and subtype'}>{anyGroupOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}{anyGroupOpen ? 'Collapse' : 'Expand'}</MonoButton></>}>
         {visibleTop.map((node) => {
-          const isOpen = filtering ? open[node.key] !== false : !!open[node.key]
+          const isOpen = openAt(open, node.key)
           return (
             <Box key={node.key} sx={{ borderBottom: '1px solid rgba(35,41,52,0.6)', bgcolor: selected === node.key ? 'rgba(0,240,255,0.06)' : undefined }}>
               <GroupHeader node={node} depth={0} open={isOpen} onToggle={() => setOpen((m) => ({ ...m, [node.key]: !isOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(node.key))} library={library} />
@@ -384,7 +387,7 @@ export default function Library() {
                 node.children
                   .filter((child) => !filtering || (byGroup.get(child.key)?.length ?? 0) > 0)
                   .map((child) => {
-                    const childOpen = filtering ? open[child.key] !== false : !!open[child.key]
+                    const childOpen = openAt(open, child.key)
                     return (
                       <Box key={child.key} sx={{ bgcolor: selected === child.key ? 'rgba(0,240,255,0.06)' : undefined }}>
                         <GroupHeader node={child} depth={1} open={childOpen} onToggle={() => setOpen((m) => ({ ...m, [child.key]: !childOpen }))} redo={redo} onPhase={(job) => start(job, scopeOf(child.key))} library={library} />
