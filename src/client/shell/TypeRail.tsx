@@ -1,13 +1,13 @@
 import { usePersisted } from '../persist.ts'
 import { Box, Collapse } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { Bomb, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircuitBoard, Factory, Flag, Gem, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
+import { Bomb, ChevronRight, ChevronsDownUp, CircuitBoard, Factory, Flag, Gem, MapPin, Shield, Skull, Sparkles, Swords, Users, Layers } from 'lucide-react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { KEYS, get } from '../api.ts'
 import { C, EASE, GROUP_HUE, MONO, STATUS, STATUS_LABEL } from '../theme.ts'
 import { Kicker, MonoButton, IconTile } from '../ui/kit.tsx'
 import type { GroupNode } from '../../shared/types.ts'
-import { anyOpen as anyTreeOpen, collapseStep, expandAll as openAll } from '../ui/tree-collapse.ts'
+import { anyOpen as anyTreeOpen, collapseStep } from '../ui/tree-collapse.ts'
 
 export const GROUP_ICON: Record<string, typeof Swords> = {
   weapon: Swords,
@@ -74,7 +74,6 @@ export default function TypeRail() {
   const pick = (key: string) => navigate(`/?group=${encodeURIComponent(key)}`)
   const pickItem = (id: string) => navigate(`/items/${encodeURIComponent(id)}`)
   const toggle = (key: string) => setOpen((m) => ({ ...m, [key]: !m[key] }))
-  const expandAll = () => setOpen(openAll(groups))
   const collapse = () => setOpen((m) => collapseStep(m, groups, (k) => !!m[k]))
 
   return (
@@ -84,9 +83,9 @@ export default function TypeRail() {
           <Kicker>Item types</Kicker>
           <Box className="tnum" sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.mutedFg }}>{total.toLocaleString('en-GB')} records</Box>
         </Box>
-        <MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyOpen ? collapse() : expandAll())} title={anyOpen ? 'Closes the deepest open level; click again for the next level up' : 'Opens every type and subtype'}>
-          {anyOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
-          {anyOpen ? 'Collapse' : 'Expand'}
+        <MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyOpen} onClick={collapse} title={anyOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}>
+          <ChevronsDownUp />
+          Collapse
         </MonoButton>
       </Box>
       <Box sx={{ minHeight: 0, flex: 1, overflowY: 'auto', px: 1, py: 1.5 }}>

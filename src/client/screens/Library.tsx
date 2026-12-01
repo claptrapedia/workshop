@@ -3,7 +3,7 @@ import { usePersisted } from '../persist.ts'
 import { Box, Button, InputBase, Switch, Tooltip } from '@mui/material'
 import { PhaseGroup, PhaseToolbar, REDO, RedoHelp, redoTip, type Phase } from '../ui/phases.tsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
+import { CheckCircle2, ChevronRight, ChevronsDownUp, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -12,7 +12,7 @@ import { Chip, DataChip, Kicker, MonoButton, PageHeader, Panel, TextAction } fro
 import { groupKey, groupKeyLabel, topGroup } from '../../shared/groups.ts'
 import { STATUS_FILTERS, originLabel } from '../../shared/vocab.ts'
 import type { GroupNode, ListRow } from '../../shared/types.ts'
-import { anyOpen, collapseStep, expandAll } from '../ui/tree-collapse.ts'
+import { anyOpen, collapseStep } from '../ui/tree-collapse.ts'
 import { PlaceLibraryButton, useLibrary, type LibraryPage } from '../ui/library-pages.tsx'
 
 function useRows(q: string, status: string | null) {
@@ -376,7 +376,7 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} onClick={() => (anyGroupOpen ? setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k))) : setOpen(expandAll(groups)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Opens every type and subtype'}>{anyGroupOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}{anyGroupOpen ? 'Collapse' : 'Expand'}</MonoButton></>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / total</>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
         {visibleTop.map((node) => {
           const isOpen = openAt(open, node.key)
           return (

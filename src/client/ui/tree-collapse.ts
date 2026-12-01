@@ -1,6 +1,6 @@
 /**
  * Collapse like VS Code, one level per click: the deepest open level closes first, then the
- * one above it, up to the top. Expand opens every level at once.
+ * one above it, up to the top. Once everything is closed it does nothing.
  */
 
 type TreeNode = { key: string; children: TreeNode[] }
@@ -26,8 +26,4 @@ export function collapseStep(open: Record<string, boolean>, nodes: TreeNode[], i
   const next = { ...open }
   for (const n of opened) if (n.depth === deepest) next[n.key] = false
   return next
-}
-
-export function expandAll(nodes: TreeNode[]): Record<string, boolean> {
-  return Object.fromEntries(levels(nodes).map((n) => [n.key, true]))
 }
