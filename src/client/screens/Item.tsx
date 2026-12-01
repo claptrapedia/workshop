@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ImageZoom } from '../ui/image-zoom.tsx'
 import { Box, Button, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, ImagePlus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, ImagePlus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -22,6 +22,7 @@ function RenameField({ item }: { item: CandidateDetail }) {
   const [value, setValue] = useState(item.name)
   const act = useAction()
   const qc = useQueryClient()
+  const { report } = useWork()
   const dirty = value.trim() !== item.name
   return (
     <Box component="form" sx={{ maxWidth: 520 }} onSubmit={(e: React.FormEvent) => {
@@ -35,7 +36,18 @@ function RenameField({ item }: { item: CandidateDetail }) {
         <Button variant="text" onClick={() => setValue(item.name)} disabled={!dirty}>Cancel</Button>
       </Box>
       <Box component="p" sx={{ m: 0, mt: 0.75, fontFamily: MONO, fontSize: 12, lineHeight: 1.6, color: 'rgba(159,171,188,0.7)' }}>
-        Slug {item.slug}. The candidate id stays {item.id}. The extract name stays searchable. A later run will not put it back.
+        Slug {item.slug}
+        <Box
+          component="button"
+          type="button"
+          title="Copy the slug"
+          aria-label="Copy the slug"
+          onClick={() => void navigator.clipboard?.writeText(item.slug).then(() => report('success', `Slug copied: ${item.slug}`))}
+          sx={{ display: 'inline-flex', verticalAlign: 'middle', mx: 0.5, p: '2px', border: 0, borderRadius: '3px', bgcolor: 'transparent', color: 'rgba(159,171,188,0.7)', cursor: 'pointer', '&:hover': { color: C.primary, bgcolor: 'rgba(0,240,255,0.08)' } }}
+        >
+          <Copy size={12} />
+        </Box>
+        . The candidate id stays {item.id}. The extract name stays searchable. A later run will not put it back.
       </Box>
     </Box>
   )
