@@ -159,11 +159,24 @@ export function CaptureDialog({ url, onClose }: { url: string | null; onClose: (
 }
 
 /**
+ * Copies a row's slug before one of its pages opens, so the file name for an image saved from
+ * that page is already on the clipboard. Called inside the click, so the browser allows it.
+ */
+export function useCopySlug(slug?: string | null): () => void {
+  const { report } = useWork()
+  return () => {
+    if (!slug) return
+    void navigator.clipboard?.writeText(slug).then(() => report('success', `Slug copied: ${slug}`)).catch(() => {})
+  }
+}
+
+/**
  * One saved URL: Open, Fetch, and the capture status, which opens the stored text.
  * Used for an item's sources, the shared sources and the proofs.
  */
-export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, below, muted, badge }: { url: string; owner: string; ownerName: string; candidateId?: string | null; capture: CaptureSummary; extra?: ReactNode; below?: ReactNode; muted?: boolean; badge?: ReactNode }) {
+export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, below, muted, badge, slug }: { url: string; owner: string; ownerName: string; candidateId?: string | null; capture: CaptureSummary; extra?: ReactNode; below?: ReactNode; muted?: boolean; badge?: ReactNode; /** Copied to the clipboard whenever the page is opened. */ slug?: string | null }) {
   const act = useAction()
+  const copySlug = useCopySlug(slug)
   const [open, setOpen] = useState(false)
   const status = statusOf(capture)
   return (
@@ -182,10 +195,18 @@ export function SourceRow({ url, owner, ownerName, candidateId, capture, extra, 
       </Box>
       {capture?.needsRecapture && capture.recaptureReason && <Box sx={{ mt: 0.5, fontFamily: MONO, fontSize: 12, color: C.amber }}>{capture.recaptureReason}</Box>}
       <Box sx={{ mt: 0.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-        <Box component="a" href={url} target="_blank" rel="noreferrer" sx={{ minWidth: 0, flex: '1 1 220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.7)', '&:hover': { color: C.primary } }}>
+        <Box component="a" href={url} target="_blank" rel="noreferrer" onClick={copySlug} sx={{ minWidth: 0, flex: '1 1 220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12, color: 'rgba(159,171,188,0.7)', '&:hover': { color: C.primary } }}>
           {url}
         </Box>
-        <MonoButton onClick={() => void openSource(url, owner, ownerName)} title="Launch the page in your browser for the extension"><ExternalLink /> Open</MonoButton>
+        <MonoButton
+          onClick={() => {
+            copySlug()
+            void openSource(url, owner, ownerName)
+          }}
+          title={slug ? `Copy the slug ${slug}, then launch the page in your browser for the extension` : 'Launch the page in your browser for the extension'}
+        >
+          <ExternalLink /> Open
+        </MonoButton>
         <MonoButton hover={C.signal} onClick={() => void act(() => post('/api/captures/fetch', { url, candidateId: candidateId ?? null, name: ownerName }))} title="Capture the rendered article automatically"><Download /> Fetch</MonoButton>
         {extra}
       </Box>

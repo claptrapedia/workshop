@@ -13,6 +13,7 @@ import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLab
 import type { CandidateDetail, RawRecord } from '../../shared/types.ts'
 import { ItemWork } from './ItemWork.tsx'
 import { ItemSearches, WebSearch } from '../ui/web-search.tsx'
+import { useCopySlug } from '../ui/sources.tsx'
 
 function useCandidate(id: string) {
   return useQuery({ queryKey: [...KEYS.candidate, id], queryFn: () => get<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`) })
@@ -217,7 +218,8 @@ function PublishedRow({ item }: { item: CandidateDetail }) {
 }
 
 /** The pages Find pages left out, each with its reason, under the heading it came with. */
-function LeftOut({ text }: { text: string }) {
+function LeftOut({ text, slug }: { text: string; slug: string }) {
+  const copySlug = useCopySlug(slug)
   const groups = text.split(/\n\s*\n/).map((block) => {
     const [head, ...lines] = block.split('\n')
     return { head: head!.replace(/:$/, ''), items: lines.map((l) => /^\s*(https?:\/\/\S+) · (.+)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ url: m[1]!, why: m[2]! })) }
@@ -230,7 +232,7 @@ function LeftOut({ text }: { text: string }) {
           <Box sx={{ mt: 0.5, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
             {g.items.map((d) => (
               <Box key={d.url} sx={{ borderLeft: '2px solid rgba(251,191,36,0.45)', pl: 1.25 }}>
-                <Box component="a" href={d.url} target="_blank" rel="noreferrer" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12.5, color: C.foreground, '&:hover': { color: C.primary } }}>{d.url}</Box>
+                <Box component="a" href={d.url} target="_blank" rel="noreferrer" onClick={copySlug} sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: MONO, fontSize: 12.5, color: C.foreground, '&:hover': { color: C.primary } }}>{d.url}</Box>
                 <Box sx={{ fontSize: 13, color: C.mutedFg }}>{d.why}</Box>
               </Box>
             ))}
@@ -260,7 +262,7 @@ export function AttentionPanel({ item }: { item: CandidateDetail }) {
       {item.attention.step === 'find' && <WebSearch row={item} />}
       <Box sx={{ fontSize: 15, color: C.foreground }}>{item.attention.message}</Box>
       {item.attention.step === 'find' && item.attention.detail && /^\s+https?:\/\/\S+ · /m.test(item.attention.detail) ? (
-        <LeftOut text={item.attention.detail} />
+        <LeftOut text={item.attention.detail} slug={item.slug} />
       ) : (
         item.attention.detail && <OutputBlock label={`${item.name} · full output`} text={item.attention.detail} maxHeight={420} onCopy={() => report('success', `${item.name} error output copied.`)} />
       )}

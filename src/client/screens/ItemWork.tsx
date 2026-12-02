@@ -323,6 +323,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
               ownerName={item.name}
               candidateId={item.id}
               capture={s.capture}
+              slug={item.slug}
               extra={
                 <>
                   <MonoButton hover={LIBRARY} onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/sources/library`, { url: s.url }))} title={`Move this page to the page library. ${item.name} keeps using it from there, and any other row that has it as its own page is linked the same way, so the draft never reads it twice. Then Use for… in the library shares it with a type or subtype.`}><BookUp /> To library</MonoButton>
@@ -370,7 +371,7 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
           <Kicker color={C.violetSoft} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, '& svg': { width: 12, height: 12 } }}><Library /> From the library · {library.length}</Kicker>
           <Box sx={{ mt: 0.25, fontSize: 13, color: 'rgba(159,171,188,0.75)' }}>The draft reads these too, each once. They live in the page library on the Sources tab.</Box>
           <Box sx={{ mt: 0.5 }}>
-            {library.map((h) => <LibraryHitRow key={h.id} hit={h} owner={item.id} ownerName={item.name} />)}
+            {library.map((h) => <LibraryHitRow key={h.id} hit={h} owner={item.id} ownerName={item.name} slug={item.slug} />)}
           </Box>
         </Box>
       )}

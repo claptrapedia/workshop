@@ -245,7 +245,7 @@ function SureButton({ icon, label, title, onConfirm }: { icon: ReactNode; label:
 }
 
 /** A library page in an item's References: tinted, marked with where it comes from. */
-export function LibraryHitRow({ hit, owner, ownerName }: { hit: LibraryHit; owner: string; ownerName: string }) {
+export function LibraryHitRow({ hit, owner, ownerName, slug }: { hit: LibraryHit; owner: string; ownerName: string; slug?: string | null }) {
   const act = useAction()
   const unlink = () => void act(() => post(`/api/library/links/${hit.via.id}/unlink`))
   return (
@@ -257,6 +257,7 @@ export function LibraryHitRow({ hit, owner, ownerName }: { hit: LibraryHit; owne
         candidateId={null}
         capture={hit.capture}
         badge={<LibraryBadge hit={hit} />}
+        slug={slug}
         extra={
           hit.direct ? (
             <MonoButton hover={C.danger} onClick={unlink} title={`${ownerName} stops using this page. It stays in the library; Add from library brings it back.`}><Unlink /> Unlink</MonoButton>
