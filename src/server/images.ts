@@ -15,8 +15,6 @@ function walk(dir: string, base: string, out: Set<string>): void {
   if (!fs.existsSync(dir)) return
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
-    // Source images are reference pictures for the operator's art tool, never a row's card art.
-    if (!base && entry.name === '_workshop-sources') continue
     const full = path.join(dir, entry.name)
     const rel = path.posix.join(base, entry.name)
     if (entry.isDirectory()) walk(full, rel, out)

@@ -182,13 +182,9 @@ The Library's Find pages / Run / Start from here (and From here on a row, and Fi
 
 **Redo** replaces Refetch: the phases do done rows again (Draft refetches every kept page), Check for updates refetches unchanged pages, and the toggle switches itself off once a run starts. Skipped rows are counted when the run starts, and the start and finish lines in the log say why they were skipped. `full` stays for the item page's Run and Catalogue's Write the long text.
 
-## Source images
+## Source images (removed)
 
-After a page is fetched for a row (Fetch, Fetch all, Draft's fetches, or an extension capture), `research/source-images.ts` collects the page's content pictures: the wiki's own uploads (as the original file, not the thumbnail) and LootLemon's `img.lootlemon.com/dynamic/` images, without icons, badges, backgrounds, the item card, video thumbnails, tiny images or other hosts. The agent looks at PNG previews and keeps the ones that show the row. They are saved as PNG (a PNG byte for byte; WebP and AVIF decoded by Chromium from a data URL, transparency kept) to `src/data/img/_workshop-sources/<type>/<subtype>/<slug>.png`, with `-2`, `-3` for further pictures. Everything in that folder but its README is gitignored, the card-art scan skips it, and Reset app empties it.
-
-The `source_images` table records every judged picture per row: kept, passed (left out by the agent) or deleted (the trash can removes the file). A picture is never asked about twice, so a later fetch only looks at new ones and a deleted picture does not come back. The References pane shows each page's kept pictures as a strip of thumbnails with a trash can, and a viewer with the file path, size, the agent's reason and links to the original and the page. The image button in the pane's header chooses again from pages already fetched, without fetching.
-
-The wiki's image host is behind a Cloudflare challenge that refuses automated downloads, from Node and from the app's Chromium alike. The workshop does not try to get round it: a wiki picture the agent picks (judged from its file name, alt text and place on the page) is recorded as "not saved" with the reason. LootLemon pictures download normally.
+The workshop no longer collects pictures from fetched pages. The `source_images` table is dropped when the store opens, `src/data/img/_workshop-sources` is gone, and Reset app no longer touches `src/data/img`. Card art is placed by hand.
 
 ## Card art goes to the site as WebP
 
@@ -230,8 +226,6 @@ The wiki's image host is behind a Cloudflare challenge that refuses automated do
 - Snapshots are kept by the app in `data/snapshots/` (outside the store, so reset and reinstate leave them): `<id>.zip` plus `<id>.json` with name, description, time, origin (created, automatic, from a zip), size, extract, counts and the app commit. The zip's marker carries the name and description, so an exported zip added back keeps them. Settings has Create snapshot, Reinstate snapshot and View snapshots (export zip, delete, add a zip from disk). Reinstate can snapshot the current store first (on by default). The old Export and Import snapshot routes are gone. Snapshots are deleted only from View snapshots (one, or Delete all with DELETE ALL typed); Reset app, reinstate and import never touch data/snapshots.
 - The rail and the Library Groups panel collapse one level per click, deepest first (ui/tree-collapse.ts). There is no Expand: once everything is closed the button is disabled.
 - The Library keeps its scroll position (sessionStorage `library.scroll`) and puts it back on return, so ← Library on an item lands where you left. A rail group pick and Current scroll to their own place instead.
-- Source images download with the page as the referer, over a plain https request: the wiki image host blocks requests with no referer, and blocks Node fetch even with one. Look again (the image button in References) first retries pictures that were picked but not downloaded.
-- Deleted source images are listed under each page's strip ("show N deleted") with Restore: the picture is kept again and downloaded straight away.
 
 ## Borderlands 1 pages only
 

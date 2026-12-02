@@ -2,14 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { usePersisted } from '../persist.ts'
 import { Box, Button, Checkbox, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, BookUp, Check, Download, Image as ImageIcon, ListPlus, PenLine, Play, Plus, RotateCcw, Library, Search, Undo2, X, Telescope } from 'lucide-react'
+import { Ban, BookUp, Check, Download, ListPlus, PenLine, Play, Plus, RotateCcw, Library, Search, Undo2, X, Telescope } from 'lucide-react'
 import { Link } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction } from '../work.tsx'
 import { C, ELEMENT, MONO, RARITY } from '../theme.ts'
 import { Chip, DataChip, Empty, Kicker, MonoButton, Panel, TextAction } from '../ui/kit.tsx'
 import { CardView, SourceRow, siteLabel, type CaptureSummary } from '../ui/sources.tsx'
-import { SourceImageStrip, type DeletedImage, type SourceImage } from '../ui/source-images.tsx'
 import { WebSearch } from '../ui/web-search.tsx'
 import { LIBRARY, LibraryHitRow, LibraryPicker, type LibraryHit } from '../ui/library-pages.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
@@ -19,8 +18,6 @@ type SourcesData = {
   own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
   rejected: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
   library: LibraryHit[]
-  images: SourceImage[]
-  deletedImages: DeletedImage[]
   scopes: { kind: string; value: string }[]
 }
 
@@ -308,11 +305,8 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
   const [showRejected, setShowRejected] = usePersisted('item.showRejected', false)
   const own = data?.own ?? []
   const library = data?.library ?? []
-  const images = data?.images ?? []
-  const deletedImages = data?.deletedImages ?? []
-  const fetched = own.filter((s) => s.capture).length
   return (
-    <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{library.length ? `${own.length} own · ${library.length} library` : `${own.length} pages`}</Chip><MonoButton hover={C.signal} disabled={!own.length && !library.length} title="Fetch every page this row reads, its own and the library pages it gets" onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton><MonoButton disabled={!fetched} title="Choose source images again from the pages already fetched, without fetching. Pictures picked but not downloaded are tried again. Pictures already judged or deleted are not asked about again." onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/images/pick`))}><ImageIcon /></MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Panel title="References" kicker="pages behind the draft" accent="#FFD400" actions={<><Chip>{library.length ? `${own.length} own · ${library.length} library` : `${own.length} pages`}</Chip><MonoButton hover={C.signal} disabled={!own.length && !library.length} title="Fetch every page this row reads, its own and the library pages it gets" onClick={() => void act(() => post(`/api/candidates/${enc(item.id)}/fetch-all`))}><Download /> Fetch all</MonoButton></>} bodySx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {own.length ? (
         <Box>
           {own.map((s) => (
@@ -331,11 +325,10 @@ function SourcesPanel({ item }: { item: CandidateDetail }) {
                 </>
               }
               below={
-                s.note || s.capture?.card || images.some((i) => i.pageUrl === s.url) || deletedImages.some((i) => i.pageUrl === s.url) ? (
+                s.note || s.capture?.card ? (
                   <>
                     {s.note && <Box sx={{ mt: 0.5, fontSize: 13, color: 'rgba(159,171,188,0.7)' }}>{s.addedBy === 'agent' ? 'Agent: ' : ''}{s.note}</Box>}
                     {s.capture?.card && <CardView card={s.capture.card} />}
-                    <SourceImageStrip images={images.filter((i) => i.pageUrl === s.url)} deleted={deletedImages.filter((i) => i.pageUrl === s.url)} />
                   </>
                 ) : undefined
               }

@@ -3,7 +3,7 @@ import path from 'node:path'
 
 /**
  * Stub `claude` and `codex` CLIs for tests. The stub reads the prompt on stdin and answers
- * from files in a replies folder: find.json for Find pages, images.json for source images, facts.json for the facts step,
+ * from files in a replies folder: find.json for Find pages, facts.json for the facts step,
  * prose.json for the prose step, other.txt for anything else. FAIL_ALL=1 makes both fail.
  */
 export function installStubAgents(root: string): { replies: string; reply: (name: string, value: unknown) => void } {
@@ -17,7 +17,6 @@ dir="${replies}"
 if [ "$FAIL_ALL" = "1" ]; then echo "stub failure for test" >&2; exit 4; fi
 case "$input" in
   *"Find the pages"*) file="$dir/find.json" ;;
-  *"choosing source pictures"*) file="$dir/images.json" ;;
   *"Decide the facts only"*) file="$dir/facts.json" ;;
   *"catalogue prose"*) file="$dir/prose.json" ;;
   *"Decide the enemy facts"*|*"Decide the location facts"*|*"Decide the mission facts"*) file="$dir/other-facts.json" ;;

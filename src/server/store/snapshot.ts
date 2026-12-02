@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import { clearSourceImageFiles } from '../research/source-images.ts'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { unzipSync, zipSync } from 'fflate'
@@ -346,7 +345,6 @@ export async function resetStore(): Promise<void> {
   fs.rmSync(p.store, { recursive: true, force: true })
   fs.rmSync(p.previous, { recursive: true, force: true })
   fs.rmSync(p.tmp, { recursive: true, force: true })
-  clearSourceImageFiles()
   for (const token of [...staged.keys()]) staged.delete(token)
 }
 
