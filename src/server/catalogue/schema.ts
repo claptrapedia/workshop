@@ -77,6 +77,18 @@ export function parseSchema(sql: string): Map<string, Table> {
   return tables
 }
 
+export type ForeignKey = { name: string; table: string; columns: string[]; references: string; refColumns: string[] }
+
+/** Every FOREIGN KEY constraint in the schema: which table points at which. */
+export function parseForeignKeys(sql: string): ForeignKey[] {
+  const cols = (s: string) => s.split(',').map((c) => c.trim().replace(/"/g, ''))
+  return [...sql.matchAll(/ALTER TABLE (?:ONLY )?catalogue\.(\w+)\s+ADD CONSTRAINT (\w+) FOREIGN KEY \(([^)]*)\) REFERENCES catalogue\.(\w+)\(([^)]*)\)/g)].map((m) => ({ name: m[2]!, table: m[1]!, columns: cols(m[3]!), references: m[4]!, refColumns: cols(m[5]!) }))
+}
+
+export function schemaForeignKeys(): ForeignKey[] {
+  return parseForeignKeys(fs.readFileSync(requireCheckout().schema, 'utf8'))
+}
+
 export function schemaTables(): Map<string, Table> {
   const { schema } = requireCheckout()
   const mtime = fs.statSync(schema).mtimeMs
