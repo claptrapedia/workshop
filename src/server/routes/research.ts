@@ -129,8 +129,8 @@ export function researchRoutes(router: Router): void {
     const r = row(ctx.params.id!)
     const { url } = (await ctx.body()) as { url?: string }
     const result = addSource(r.id, String(url ?? ''), 'operator', scopesOf(r, getDraft(r.id)?.data ?? null))
-    log({ level: result === 'added' || result === 'library' ? 'success' : 'note', action: 'source', candidate_id: r.id, message: result === 'added' ? `${r.name} · ${url} stored.` : result === 'library' ? `${url} is in the page library. ${r.name} uses it from there.` : `${r.name} already has ${url}.` })
-    invalidate('sources', 'candidate')
+    if (result !== 'moved') log({ level: result === 'added' || result === 'library' ? 'success' : 'note', action: 'source', candidate_id: r.id, message: result === 'added' ? `${r.name} · ${url} stored.` : result === 'library' ? `${url} is in the page library. ${r.name} uses it from there.` : `${r.name} already has ${url}.` })
+    invalidate('sources', 'candidate', 'library')
     return { result }
   })
 

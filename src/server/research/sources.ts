@@ -4,6 +4,7 @@ import { GAME_ID } from '../../shared/vocab.ts'
 import { groupKey, groupKeyLabel, topGroup } from '../../shared/groups.ts'
 import { findRow, loadRows, type Row } from '../library.ts'
 import { getDraft } from './drafts.ts'
+import { invalidate, log } from '../work.ts'
 import type { Draft } from '../../shared/draft.ts'
 
 /**
@@ -222,11 +223,13 @@ export function activeUrls(candidateId: string): string[] {
   return sourceRows(candidateId).filter((r) => r.state === 'active').map((r) => r.url)
 }
 
-export type AddResult = 'added' | 'rejected' | 'library' | 'exists'
+export type AddResult = 'added' | 'rejected' | 'library' | 'exists' | 'moved'
 
 /**
  * Stores a URL for a candidate. A rejected URL is not added again by a run. A URL that is in the
- * library is linked to the candidate instead of becoming its own page.
+ * library is linked to the candidate instead of becoming its own page. A URL another row already
+ * has as its own page is shared, so it goes in the library ('moved'): that row and this one both
+ * link to it there, and any row that finds it later picks it up from the library.
  */
 export function addSource(candidateId: string, rawUrl: string, addedBy: 'agent' | 'operator', scopes: Scope[], note?: string): AddResult {
   const url = normaliseUrl(rawUrl)
@@ -241,6 +244,20 @@ export function addSource(candidateId: string, rawUrl: string, addedBy: 'agent' 
   if (page) {
     if (!matchingLibrary(scopes).some((m) => m.page.id === page.id)) putLink(page.id, { kind: 'item', value: candidateId })
     return 'library'
+  }
+  const others = all<{ candidate_id: string }>(`SELECT candidate_id FROM sources WHERE url = ? AND state = 'active' AND candidate_id != ?`, url, candidateId)
+  if (others.length) {
+    const lookup = rowLookup()
+    const converted = tx(() => {
+      const shared = ensurePage(url, lookup(others[0]!.candidate_id)?.name ?? null)
+      const moved = convertOwners(shared, lookup)
+      putLink(shared.id, { kind: 'item', value: candidateId })
+      return moved
+    })
+    const name = lookup(candidateId)?.name ?? candidateId
+    log({ level: 'success', action: 'library', candidate_id: candidateId, message: `${url} is shared: ${converted.map((r) => r.name).join(', ')} already had it, so it went in the page library. ${name} and ${converted.length === 1 ? 'it' : 'they'} use it from there.` })
+    invalidate('library')
+    return 'moved'
   }
   run('INSERT INTO sources (candidate_id, url, site, state, added_by, note, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)', candidateId, url, siteOf(url), 'active', addedBy, note ?? null, now())
   return 'added'

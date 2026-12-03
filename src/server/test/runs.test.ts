@@ -62,7 +62,7 @@ async function finish() {
 }
 
 describe('runs', () => {
-  test('Find pages on one subtype walks each item one at a time, stores the URLs and stops', async () => {
+  test('Find pages on one subtype walks each item one at a time, stores the URLs (a page they all share in the library) and stops', async () => {
     stub.reply('find.json', { pages: [{ url: 'https://www.lootlemon.com/weapon/x-bl1', why: 'test' }] })
     const r = runs.startRun('find', { kind: 'subtype', itemType: 'weapon', subtype: 'smg' })
     assert.equal(JSON.parse(r.items).length, 14)
@@ -71,7 +71,10 @@ describe('runs', () => {
     assert.equal(done.state, 'done')
     assert.equal(done.done, 14)
     assert.equal(fetches.length, 0, 'Find pages does not capture')
-    assert.ok(smgs.every((s) => src.activeUrls(s.id).length === 1))
+    // The agent named the same page for every SMG, so it is shared: the second SMG moved it to the library and the rest link to it.
+    const shared = 'https://www.lootlemon.com/weapon/x-bl1'
+    assert.ok(smgs.every((s) => src.activeUrls(s.id).length === 0))
+    assert.ok(smgs.every((s) => src.sourcesView(s.id, src.scopesOf(lib.findRow(s.id)!, null)).library.some((h) => h.url === shared && h.direct)))
     assert.equal(barState().mode, 'idle')
   })
 

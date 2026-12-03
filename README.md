@@ -27,7 +27,7 @@ It needs Node 26.13.1, Docker with the `claptrapedia-postgres:17.2` image (built
 ## The loop
 
 1. **Library**: upload the zip, check the working set, delete duds, rename, correct a bucket.
-2. **Find pages** on an item, or run it over a group: the selected agent stores the wiki and LootLemon URLs.
+2. **Find pages** on an item, or run it over a group: the selected agent stores the wiki and LootLemon URLs. A page another item already has goes in the page library, and both use it from there.
 3. **Fetch** each page (or **Open** it and send a selection with the extension).
 4. **Write draft**: the agent decides the facts from the extract and the captures, then writes the prose.
 5. **Approve**, then **Add to queue**.

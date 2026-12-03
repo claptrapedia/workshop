@@ -35,8 +35,8 @@ before(() => {
   rolandArtifact = lib.listRows({ group: 'artifact/roland' })[0]!.id
   rolandMod = lib.listRows({ group: 'class-mod/roland' })[0]!.id
   for (const url of [WEAPONS, ROLAND, ARTIFACTS]) cap.saveCapture({ url, text: `Page ${url}`, method: 'fetch', signal: null })
-  // Every SMG and the pistol found the general Weapons page as their own page.
-  for (const id of [...smgs, pistol]) src.addSource(id, WEAPONS, 'agent', [])
+  // Every SMG and the pistol have the general Weapons page as their own page, as a store from before shared pages moved on their own would.
+  for (const id of [...smgs, pistol]) getDb().prepare(`INSERT INTO sources (candidate_id, url, site, state, added_by, added_at) VALUES (?, ?, 'wiki', 'active', 'agent', '')`).run(id, WEAPONS)
 })
 
 after(() => {
@@ -126,6 +126,33 @@ describe('the page library', () => {
     const page = src.pageByUrl(MAL)!
     assert.deepEqual(src.linksOf(page.id).map((l) => `${l.target_kind}:${l.target_value}`).sort(), ['group:artifact/lilith', 'group:class-mod/lilith', 'manufacturer:maliwan'])
     assert.ok(!getDb().prepare("SELECT 1 FROM sqlite_master WHERE name = 'shared_sources'").get())
+  })
+
+  test('a page a second row finds goes in the library: both rows use it from there, and later rows pick it up', () => {
+    const PAGE = 'https://borderlands.fandom.com/wiki/Machine_Gun_(Title)'
+    const [a, b, c, d] = lib.listRows({ group: 'weapon/combat-rifle' }).slice(0, 4).map((r) => r.id)
+    assert.equal(src.addSource(a!, PAGE, 'agent', scopes(a!)), 'added', 'the first row keeps it as its own page')
+    assert.equal(src.pageByUrl(PAGE), undefined)
+    assert.equal(src.addSource(b!, PAGE, 'agent', scopes(b!)), 'moved')
+    for (const id of [a!, b!]) {
+      assert.ok(!own(id).includes(PAGE), 'no own copy left')
+      assert.ok(library(id).some((h) => h.url === PAGE && h.direct))
+    }
+    assert.equal(src.pageByUrl(PAGE)!.added_from, lib.findRow(a!)!.name, 'named after the row that had it first')
+    assert.equal(src.addSource(c!, PAGE, 'operator', scopes(c!)), 'library', 'a later row links to the library page')
+    assert.deepEqual(src.linksOf(pageId(PAGE)).map((l) => l.target_value).sort(), [a!, b!, c!].sort())
+    // A row that rejected the page is not given it by a run.
+    src.rejectSource(d!, PAGE)
+    assert.equal(src.addSource(d!, PAGE, 'agent', scopes(d!)), 'rejected')
+    assert.ok(!library(d!).some((h) => h.url === PAGE))
+  })
+
+  test('a page only a rejected row had stays an own page for the next row', () => {
+    const PAGE = 'https://borderlands.fandom.com/wiki/Talk:Machine_Gun_(Title)'
+    const [a, b] = lib.listRows({ group: 'weapon/combat-rifle' }).slice(4, 6).map((r) => r.id)
+    src.rejectSource(a!, PAGE)
+    assert.equal(src.addSource(b!, PAGE, 'agent', scopes(b!)), 'added')
+    assert.equal(src.pageByUrl(PAGE), undefined)
   })
 
   test('Out of library from an item: that item keeps the page even when it only had it through a place; the places stop using it', () => {

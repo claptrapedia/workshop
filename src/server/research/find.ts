@@ -156,22 +156,24 @@ export async function findPages(id: string): Promise<FindResult> {
     const added = addSource(id, url, 'agent', scopes, page.why)
     if (added === 'added' || added === 'exists') out.stored.push(url)
     else if (added === 'rejected') out.rejected.push(url)
-    else if (added === 'library') out.shared.push(url)
+    else if (added === 'library' || added === 'moved') out.shared.push(url)
   }
   // A page that names this entity's own game part is its page, whatever the agent judged.
   for (const c of candidates) {
     if (!c.match || rejected.includes(c.url) || out.stored.includes(c.url)) continue
     const added = addSource(id, c.url, 'agent', scopes, `Matched: ${c.match}.`)
     if (added === 'added' || added === 'exists') out.stored.push(c.url)
+    else if ((added === 'library' || added === 'moved') && !out.shared.includes(c.url)) out.shared.push(c.url)
   }
   // The wiki keeps an item's example cards on the article's Talk page. When it has them, that page belongs to the item too.
   if (['weapon', 'shield', 'grenade-mod', 'class-mod', 'artifact'].includes(row.group)) {
-    for (const url of [...out.stored]) {
+    for (const url of [...out.stored, ...out.shared]) {
       if (siteOf(url) !== 'wiki') continue
       const talk = await talkCheck(url)
-      if (!talk || rejected.includes(talk)) continue
+      if (!talk || rejected.includes(talk) || out.stored.includes(talk) || out.shared.includes(talk)) continue
       const added = addSource(id, talk, 'agent', scopes, 'Example item cards on the wiki talk page.')
       if (added === 'added' || added === 'exists') out.stored.push(talk)
+      else if (added === 'library' || added === 'moved') out.shared.push(talk)
     }
   }
   // Find pages finished for this candidate, whatever it stored.
@@ -220,7 +222,8 @@ Reply with JSON only:
     if (!allowed.has(url)) continue
     // A link on a Borderlands 1 page can still lead to another game's page.
     if (!(await check(url)).ok) continue
-    if (addSource(id, url, 'agent', scopes, k.why) === 'added') added.push(url)
+    const result = addSource(id, url, 'agent', scopes, k.why)
+    if (result === 'added' || result === 'moved') added.push(url)
   }
   if (added.length) log({ level: 'success', action: 'find', candidate_id: id, message: `${row.name} · ${added.length} more page${added.length > 1 ? 's' : ''} found through links on its captured pages.` })
   return added
