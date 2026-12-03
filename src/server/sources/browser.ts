@@ -7,6 +7,7 @@ import type { Browser } from 'playwright'
  */
 
 let browser: Browser | null = null
+let launching: Promise<Browser> | null = null
 let idle: ReturnType<typeof setTimeout> | null = null
 
 async function getBrowser(): Promise<Browser> {
@@ -14,10 +15,16 @@ async function getBrowser(): Promise<Browser> {
   idle = setTimeout(() => void closeBrowser(), 120_000)
   idle.unref()
   if (browser?.isConnected()) return browser
-  const { chromium } = await import('playwright')
-  const cdp = process.env.CLAPTRAPEDIA_CDP_URL
-  browser = cdp ? await chromium.connectOverCDP(cdp) : await chromium.launch({ headless: true })
-  return browser
+  // Several fetches started together share one launch, so no extra Chromium is left running.
+  launching ??= (async () => {
+    const { chromium } = await import('playwright')
+    const cdp = process.env.CLAPTRAPEDIA_CDP_URL
+    browser = cdp ? await chromium.connectOverCDP(cdp) : await chromium.launch({ headless: true })
+    return browser
+  })().finally(() => {
+    launching = null
+  })
+  return launching
 }
 
 export async function closeBrowser(): Promise<void> {
