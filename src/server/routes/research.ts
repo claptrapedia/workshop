@@ -254,8 +254,9 @@ export function researchRoutes(router: Router): void {
   })
 
   // Take out of the library: linked items get it back as their own page; places stop using it.
-  router.post('/api/library/:id/take-out', (ctx) => {
-    const o = libraryStep(() => takeOut(Number(ctx.params.id)))
+  router.post('/api/library/:id/take-out', async (ctx) => {
+    const body = ((await ctx.body().catch(() => ({}))) ?? {}) as { candidateId?: string }
+    const o = libraryStep(() => takeOut(Number(ctx.params.id), body.candidateId || undefined))
     const back = o.restored.length ? ` ${rowsWord(o.restored.length)} got it back as their own page (${names(o.restored)}).` : ''
     const gone = o.dropped.length ? ` ${o.dropped.join(', ')} no longer use${o.dropped.length === 1 ? 's' : ''} it.` : ''
     return libraryDone(o, `${o.url} taken out of the page library.${back}${gone}`)

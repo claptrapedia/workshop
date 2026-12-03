@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Box, Button, Dialog, InputBase } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Library, Plus, Search, Trash2, Unlink, X } from 'lucide-react'
+import { BookDown, Check, Library, Plus, Search, Trash2, Unlink, X } from 'lucide-react'
 import { KEYS, get, post } from '../api.ts'
 import { useAction } from '../work.tsx'
 import { C, MONO } from '../theme.ts'
@@ -259,11 +259,19 @@ export function LibraryHitRow({ hit, owner, ownerName, slug }: { hit: LibraryHit
         badge={<LibraryBadge hit={hit} />}
         slug={slug}
         extra={
-          hit.direct ? (
+          <>
+          <SureButton
+            icon={<BookDown />}
+            label="Out of library"
+            title={`Take this page out of the library. ${ownerName} keeps it as its own page${hit.covers > 1 ? `; the ${hit.covers - 1} other row${hit.covers === 2 ? '' : 's'} that use it lose it, except rows linked to it directly, which keep it as their own page too` : ''}.`}
+            onConfirm={() => void act(() => post(`/api/library/${hit.id}/take-out`, { candidateId: owner }))}
+          />
+          {hit.direct ? (
             <MonoButton hover={C.danger} onClick={unlink} title={`${ownerName} stops using this page. It stays in the library; Add from library brings it back.`}><Unlink /> Unlink</MonoButton>
           ) : (
             <SureButton icon={<Unlink />} label={`Unlink ${short(hit.via.label)}`} title={`Every row under ${hit.via.label} stops using this page, not just ${ownerName}. It stays in the library.`} onConfirm={unlink} />
-          )
+          )}
+          </>
         }
       />
     </Box>

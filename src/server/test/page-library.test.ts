@@ -127,4 +127,21 @@ describe('the page library', () => {
     assert.deepEqual(src.linksOf(page.id).map((l) => `${l.target_kind}:${l.target_value}`).sort(), ['group:artifact/lilith', 'group:class-mod/lilith', 'manufacturer:maliwan'])
     assert.ok(!getDb().prepare("SELECT 1 FROM sqlite_master WHERE name = 'shared_sources'").get())
   })
+
+  test('Out of library from an item: that item keeps the page even when it only had it through a place; the places stop using it', () => {
+    const PAGE = 'https://borderlands.fandom.com/wiki/Talk:Machine_Pistol_(Title)'
+    src.addToLibrary(PAGE)
+    src.linkPage(pageId(PAGE), { kind: 'group', value: 'weapon/repeater-pistol' })
+    const otherPistol = lib.listRows({ group: 'weapon/repeater-pistol' })[1]!.id
+    assert.ok(library(pistol).some((h) => h.url === PAGE && !h.direct), 'the pistol has it through Repeater pistols')
+    src.rejectSource(pistol, PAGE)
+    const out = src.takeOut(pageId(PAGE), pistol)
+    assert.deepEqual(out.restored.map((r) => r.id), [pistol])
+    assert.ok(own(pistol).includes(PAGE), 'the pistol has it as its own page, even after an old reject')
+    assert.ok(!own(otherPistol).includes(PAGE), 'the other pistols, which only had it through the place, lose it')
+    assert.equal(src.pageByUrl(PAGE), undefined)
+    assert.ok(!library(pistol).some((h) => h.url === PAGE))
+    assert.throws(() => src.takeOut(pageId(ROLAND), 'no-such-row'), /no candidate/)
+    assert.ok(src.pageByUrl(ROLAND), 'a refused take out changes nothing')
+  })
 })

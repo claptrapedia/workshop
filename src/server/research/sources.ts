@@ -183,19 +183,30 @@ export function unlink(linkId: number): { url: string; label: string } {
 
 /**
  * Take out of the library: each item linked to it gets it back as its own page, and the places
- * that used it stop using it.
+ * that used it stop using it. From an item's References, that item keeps it as its own page
+ * even when it only had it through a place.
  */
-export function takeOut(pageId: number): { url: string; restored: Named[]; dropped: string[] } {
+export function takeOut(pageId: number, keepFor?: string): { url: string; restored: Named[]; dropped: string[] } {
   const page = pageById(pageId)
   const lookup = rowLookup()
   return tx(() => {
     const links = linksOf(page.id)
     const restored: Named[] = []
-    for (const l of links.filter((x) => x.target_kind === 'item')) {
-      const r = lookup(l.target_value)
+    const owners = links.filter((x) => x.target_kind === 'item').map((x) => x.target_value)
+    if (keepFor && !owners.includes(keepFor)) {
+      if (!lookup(keepFor)) throw new Error(`There is no candidate ${keepFor}.`)
+      owners.push(keepFor)
+    }
+    for (const id of owners) {
+      const r = lookup(id)
       if (!r || r.removed) continue
-      run(`INSERT OR IGNORE INTO sources (candidate_id, url, site, state, added_by, note, added_at) VALUES (?, ?, ?, 'active', 'operator', NULL, ?)`, l.target_value, page.url, page.site, now())
-      restored.push({ id: l.target_value, name: r.name })
+      // The row it was taken out from keeps it active even if it had once rejected it; the others keep their choice.
+      run(
+        `INSERT INTO sources (candidate_id, url, site, state, added_by, note, added_at) VALUES (?, ?, ?, 'active', 'operator', NULL, ?)
+         ON CONFLICT DO ${id === keepFor ? "UPDATE SET state = 'active'" : 'NOTHING'}`,
+        id, page.url, page.site, now(),
+      )
+      restored.push({ id, name: r.name })
     }
     run('DELETE FROM library_links WHERE page_id = ?', page.id)
     run('DELETE FROM library_pages WHERE id = ?', page.id)
