@@ -6,6 +6,7 @@ import { getDraft, saveProposal } from './drafts.ts'
 import { sha256 } from '../sources/text.ts'
 import { getCard, type Card } from '../sources/captures.ts'
 import { ensureCard, readCard, rollFromCard } from './card.ts'
+import { gameRarityFix } from './game-rarity.ts'
 import { GAME_ID, ITEM_TYPE_IDS, ORIGINS, slugify } from '../../shared/vocab.ts'
 import { emptyRoll, type Draft, type ItemDraft } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
@@ -422,6 +423,12 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
     references: [...evidence.own.map((c) => c.url), ...evidence.shared.filter((s) => s.direct).map((s) => s.capture.url)],
     changed: Object.fromEntries(Object.entries(p.changed ?? {}).filter(([, why]) => !!why)) as Record<string, string>,
     conflicts: [...f.conflicts, ...cardNotes, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
+  }
+  // The game files settle a rarity the pages leave at blue or below, unless LootLemon has the item.
+  const fix = gameRarityFix(row.pathKey, draft, evidence.own.map((c) => c.url))
+  if (fix) {
+    draft.rarities = fix.rarities
+    draft.conflicts.push(fix.note)
   }
   const saved = saveProposal(id, draft, { agent: facts.agent, model: facts.model, proseModel: `${prose.agent === facts.agent ? '' : `${prose.agent} `}${prose.model} (low effort)`, published, inputsHash: inputsHash(evidence) })
   return { draft: saved.data, facts, prose }

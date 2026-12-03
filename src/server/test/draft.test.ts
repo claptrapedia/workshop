@@ -167,6 +167,18 @@ describe('the weapon draft', () => {
     assert.equal(back.status, 'draft')
   })
 
+  test('Write draft checks a Common-only rarity against the game files when the item has no LootLemon page', async () => {
+    const smg = lib.listRows({ group: 'weapon/smg' }).find((r) => r.name === 'SMG')!
+    const page = 'https://borderlands.fandom.com/wiki/SMG_(Borderlands)'
+    src.addSource(smg.id, page, 'operator', [])
+    cap.saveCapture({ url: page, text: 'SMG\nRarity: Common', method: 'fetch', signal: null })
+    stub.reply('facts.json', { ...FACTS, rarities: ['common'] })
+    stub.reply('prose.json', PROSE)
+    const d = (await write.writeItemDraft(smg.id)).draft as ItemDraft
+    assert.deepEqual(d.rarities, ['common', 'uncommon', 'rare', 'epic'])
+    assert.ok(d.conflicts.some((c) => /^Rarity from the game files: The pages list Common/.test(c)))
+  })
+
   test('the item page shows the rarities from the approved revision, else the working draft; none before a draft', () => {
     assert.deepEqual(lib.detail(hellfire)!.rarities, ['legendary'])
     const rec = drafts.getDraft(hellfire)!

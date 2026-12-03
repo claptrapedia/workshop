@@ -203,6 +203,7 @@ export function getDb(): DatabaseSync {
   ensureColumns(db, 'captures', { card_src: 'TEXT', card_file: 'TEXT', card_hash: 'TEXT', card_reading: 'TEXT' })
   // The legendary and pearlescent rarities the extract states, by asset path (extract/rarity.ts).
   db.exec('CREATE TABLE IF NOT EXISTS extract_rarities (path_key TEXT PRIMARY KEY, rarity TEXT NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS extract_rarity_ranges (path_key TEXT PRIMARY KEY, min_level INTEGER NOT NULL, max_level INTEGER NOT NULL, by_stats INTEGER NOT NULL DEFAULT 0)')
   // Source images were collected here once; that feature is gone.
   db.exec('DROP TABLE IF EXISTS source_images')
   return db
