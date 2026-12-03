@@ -167,6 +167,17 @@ describe('the weapon draft', () => {
     assert.equal(back.status, 'draft')
   })
 
+  test('the item page shows the rarities from the approved revision, else the working draft; none before a draft', () => {
+    assert.deepEqual(lib.detail(hellfire)!.rarities, ['legendary'])
+    const rec = drafts.getDraft(hellfire)!
+    drafts.approveDraft(hellfire)
+    drafts.editDraft(hellfire, { ...(rec.data as ItemDraft), rarities: ['rare'] })
+    assert.deepEqual(lib.detail(hellfire)!.rarities, ['legendary'], 'an edit after approval does not change the badge')
+    drafts.unapproveDraft(hellfire)
+    const other = lib.listRows({ group: 'weapon/sniper-rifle' })[0]!.id
+    assert.deepEqual(lib.detail(other)!.rarities, [])
+  })
+
   test('the draft survives a restart', () => {
     closeDb()
     assert.equal((drafts.getDraft(hellfire)!.data as ItemDraft).summary, 'Edited before approval.')

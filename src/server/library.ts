@@ -296,6 +296,18 @@ export function findRow(id: string): Row | null {
   return loadRows().find((r) => r.id === id) ?? null
 }
 
+/** The rarities an item's draft gives it: the approved revision when there is one, else the working text. */
+export function draftRarities(id: string): string[] {
+  const d = one<{ data: string; approved_data: string | null }>('SELECT data, approved_data FROM drafts WHERE candidate_id = ?', id)
+  if (!d) return []
+  try {
+    const draft = JSON.parse(d.approved_data ?? d.data) as { kind?: string; rarities?: unknown }
+    return draft.kind === 'item' && Array.isArray(draft.rarities) ? draft.rarities.filter((r): r is string => typeof r === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export function detail(id: string): CandidateDetail | null {
   const row = findRow(id)
   if (!row) return null
@@ -313,6 +325,7 @@ export function detail(id: string): CandidateDetail | null {
     category: c?.category ?? '',
     records,
     attention: attention ?? null,
+    rarities: draftRarities(id),
   }
 }
 

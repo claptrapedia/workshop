@@ -116,4 +116,6 @@ export type CandidateDetail = ListRow & {
   imageChosen: boolean
   typeCorrected: boolean
   attention: { step: string; message: string; detail: string | null; at: string } | null
+  /** The rarities in the item's draft (the approved revision when there is one). Empty before a draft. */
+  rarities: string[]
 }

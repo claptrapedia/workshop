@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { ImageZoom } from '../ui/image-zoom.tsx'
 import { Box, Button, Dialog, InputBase, MenuItem, Select } from '@mui/material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, Copy, ImagePlus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, Sparkles, ImagePlus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
-import { C, GROUP_HUE, MONO } from '../theme.ts'
+import { C, GROUP_HUE, MONO, RARITY } from '../theme.ts'
 import { Chip, DataChip, Facts, Kicker, MonoButton, OutputBlock, Panel, TextAction } from '../ui/kit.tsx'
 import { StatusTag } from './Library.tsx'
 import { CHARACTERS, ITEM_TYPES, characterLabel, groupLabel, itemType, originLabel, subtypeLabel, takesCardImage } from '../../shared/vocab.ts'
@@ -50,6 +50,18 @@ function RenameField({ item }: { item: CandidateDetail }) {
         </Box>
         . The candidate id stays {item.id}. The extract name stays searchable. A later run will not put it back.
       </Box>
+    </Box>
+  )
+}
+
+/** Only these get the badge beside the name. Common to epic do not. */
+const TOP_RARITIES = ['legendary', 'pearlescent']
+
+function TopRarity({ rarity }: { rarity: string }) {
+  const color = RARITY[rarity]!
+  return (
+    <Box component="span" title={`The draft lists ${rarity} as a rarity`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, borderRadius: '3.6px', border: `1px solid ${color}`, bgcolor: `${color}1f`, px: 1.25, py: 0.6, fontFamily: MONO, fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.18em', color, boxShadow: `0 0 14px -2px ${color}88, inset 0 0 10px -4px ${color}66`, '& svg': { width: 15, height: 15 } }}>
+      <Sparkles /> {rarity}
     </Box>
   )
 }
@@ -285,8 +297,11 @@ export default function Item() {
         </Box>
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', lg: 'row' }, gap: 2, alignItems: { lg: 'flex-end' }, justifyContent: { lg: 'space-between' } }}>
           <Box sx={{ minWidth: 0 }}>
-            <Box component="h1" sx={{ m: 0, fontWeight: 800, textTransform: 'uppercase', lineHeight: 1, letterSpacing: '-0.01em', fontSize: { xs: 30, md: 40 }, color: item.removed ? C.mutedFg : C.foreground }}>
-              {item.name || '(no name)'}
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1 }}>
+              <Box component="h1" sx={{ m: 0, fontWeight: 800, textTransform: 'uppercase', lineHeight: 1, letterSpacing: '-0.01em', fontSize: { xs: 30, md: 40 }, color: item.removed ? C.mutedFg : C.foreground }}>
+                {item.name || '(no name)'}
+              </Box>
+              {TOP_RARITIES.filter((r) => item.rarities.includes(r)).map((r) => <TopRarity key={r} rarity={r} />)}
             </Box>
             <Box sx={{ mt: 1, fontFamily: MONO, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.14em', color: C.mutedFg }}>
               {item.group === 'base' ? item.pathOriginal : `extract name · ${item.extractName || '—'}`}
