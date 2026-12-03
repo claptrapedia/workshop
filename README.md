@@ -35,6 +35,18 @@ It needs Node 26.13.1, Docker with the `claptrapedia-postgres:17.2` image (built
 
 Runs (**Run**, **Start from here**, **Find pages**, **Check for updates**) do steps 2 to 4 across many items and can be left running.
 
+## Export order
+
+Items link to the enemies, locations and missions they drop from, so those rows have to be in the catalogue first. Only the order of **Add to queue** and **Export** matters; Find pages and drafts can be done in any order.
+
+1. **Enemies**: every family, bosses and named enemies included.
+2. **Locations**
+3. **Missions**: after enemies, so each mission gets its "enemies you fight" links.
+4. **Items**: weapons, shields, grenade mods, class mods, artifacts and the rest, in any order between types.
+5. **Base descriptions** (manufacturers, elements, skills and so on): any time. They only fill in empty descriptions on rows that already exist.
+
+There is no order within a group. If something goes out of order, nothing breaks: the batch notes the drop or mission links it left out, and re-approving and queueing that item later adds just those links.
+
 ## The Chrome extension
 
 `src/extension` is Claptrapedia Page Capture. Open `chrome://extensions`, turn on Developer mode, **Load unpacked**, choose `src/extension`, pin it, and reload the workshop tab. Details are in `src/extension/README.md` and on the Sources screen.
