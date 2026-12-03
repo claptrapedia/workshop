@@ -44,3 +44,36 @@ export function internalNames(draft: Draft): InternalNameHit[] {
   }
   return fields.map(([field, text]) => ({ field, names: internalNamesIn(text) })).filter((h) => h.names.length)
 }
+
+const TIER = '(common|uncommon|rare|epic|legendary|pearlescent)'
+const CLAIMS: RegExp[] = [
+  // "appears only at common rarity", "only ever spawns as a common item"
+  new RegExp(`\\b(?:only|always|solely|exclusively)\\b[^.;]{0,40}?(?<!non-)\\b${TIER}\\b`, 'gi'),
+  // "a common-rarity title", "shown at rare rarity"
+  new RegExp(`\\b${TIER}[- ]rarity\\b`, 'gi'),
+]
+
+export type RarityClaim = { field: string; phrase: string }
+
+/**
+ * Prose that pins an item to one rarity tier its rarities do not match: "appears only at common
+ * rarity" on a Common to Epic item. Written before the game-file rarity check, or copied from a page.
+ */
+export function rarityClaims(draft: Draft): RarityClaim[] {
+  if (draft.kind !== 'item') return []
+  const rarities = draft.rarities
+  const fields: [string, string | null | undefined][] = [['summary', draft.summary], ['description', draft.description], ['notes', draft.notes]]
+  for (const f of draft.flavours) for (const k of ['summary', 'description', 'notes'] as const) fields.push([`flavour "${f.quote.slice(0, 32)}" ${k}`, f[k]])
+  const out: RarityClaim[] = []
+  for (const [field, text] of fields) {
+    if (!text) continue
+    for (const re of CLAIMS) {
+      for (const m of text.matchAll(re)) {
+        const tier = m[1]!.toLowerCase()
+        if (rarities.length === 1 && rarities[0] === tier) continue
+        out.push({ field, phrase: m[0] })
+      }
+    }
+  }
+  return out
+}

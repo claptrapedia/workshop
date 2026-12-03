@@ -41,3 +41,21 @@ describe('internal game names in prose', () => {
     ])
   })
 })
+
+describe('rarity claims in prose', async () => {
+  const { rarityClaims } = await import('../../shared/prose-check.ts')
+  const item = (rarities: string[], description: string, notes: string | null = null) =>
+    ({ kind: 'item', summary: 'A launcher.', description, notes, rarities, flavours: [], prefixes: [], parts: [] }) as unknown as ItemDraft
+
+  test('catches a one-tier claim the rarities contradict: the Rocket Launcher, Rifle and Massacre wording', () => {
+    assert.deepEqual(rarityClaims(item(['common', 'uncommon', 'rare', 'epic'], 'Vladof makes it, and it appears only at common rarity.')).map((c) => c.phrase), ['only at common', 'common rarity'])
+    assert.deepEqual(rarityClaims(item(['common', 'uncommon', 'rare', 'epic'], 'It appears only as a common item.')).map((c) => c.phrase), ['only as a common'])
+    assert.deepEqual(rarityClaims(item(['common', 'epic'], 'A common-rarity combat rifle title.')).map((c) => c.field), ['description'])
+  })
+
+  test('leaves alone a claim the rarities agree with, other items’ tiers written as non-, and plain wording', () => {
+    assert.deepEqual(rarityClaims(item(['epic'], 'It only ever spawns at epic rarity.')), [])
+    assert.deepEqual(rarityClaims(item(['common', 'epic'], 'The title goes only to non-legendary machine pistols.')), [])
+    assert.deepEqual(rarityClaims(item(['common', 'epic'], 'A generic title; it spawns at any rarity from common to epic.')), [])
+  })
+})

@@ -13,7 +13,7 @@ import { WebSearch } from '../ui/web-search.tsx'
 import { LIBRARY, LibraryHitRow, LibraryPicker, type LibraryHit } from '../ui/library-pages.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
-import { internalNames } from '../../shared/prose-check.ts'
+import { internalNames, rarityClaims } from '../../shared/prose-check.ts'
 
 type SourcesData = {
   own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
@@ -236,6 +236,26 @@ function InternalNames({ draft }: { draft: Draft }) {
   )
 }
 
+/** Flags prose that pins the item to one rarity its rarities do not match ("appears only at common rarity"). */
+function RarityClaims({ draft }: { draft: Draft }) {
+  const claims = rarityClaims(draft)
+  if (!claims.length || draft.kind !== 'item') return null
+  return (
+    <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(255,0,85,0.06)', p: 1.5 }}>
+      <Kicker color={C.danger}>rarity in the prose disagrees with the rarities</Kicker>
+      <Box sx={{ mt: 0.75, fontSize: 13, color: C.mutedFg }}>The rarities are {draft.rarities.join(', ') || 'empty'}. Reword or remove these, then save.</Box>
+      <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 14, lineHeight: 1.6, color: C.foreground }}>
+        {claims.map((c, i) => (
+          <li key={i}>
+            <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, color: C.mutedFg, mr: 1 }}>{c.field}</Box>
+            <Box component="span" sx={{ color: C.danger }}>"{c.phrase}"</Box>
+          </li>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
 function DraftPanel({ item }: { item: CandidateDetail }) {
   const { data: record } = useDraft(item.id)
   const act = useAction()
@@ -279,6 +299,7 @@ function DraftPanel({ item }: { item: CandidateDetail }) {
             <GenericFields draft={local} set={set} published={record.published} />
           )}
           <InternalNames draft={local} />
+          <RarityClaims draft={local} />
           {local.conflicts?.length > 0 && (
             <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(251,191,36,0.35)', bgcolor: 'rgba(251,191,36,0.06)', p: 1.5 }}>
               <Kicker color={C.amber}>conflicts, uncertain matches and unknowns</Kicker>

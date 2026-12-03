@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { EXTRACT_ZIP, tempStore } from './helpers.ts'
 import { TEST_VOCAB, installStubAgents } from './stubs.ts'
@@ -177,6 +178,10 @@ describe('the weapon draft', () => {
     const d = (await write.writeItemDraft(smg.id)).draft as ItemDraft
     assert.deepEqual(d.rarities, ['common', 'uncommon', 'rare', 'epic'])
     assert.ok(d.conflicts.some((c) => /^Rarity from the game files: The pages list Common/.test(c)))
+    // Settled before the prose, so the prose agent writes from the stored rarities.
+    const prompt = fs.readFileSync(path.join(stub.replies, 'prose.json.prompt'), 'utf8')
+    assert.match(prompt, /"rarities":\["common","uncommon","rare","epic"\]/)
+    assert.match(prompt, /RARITY: the rarities in FACTS are settled/)
   })
 
   test('the item page shows the rarities from the approved revision, else the working draft; none before a draft', () => {

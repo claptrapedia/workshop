@@ -279,6 +279,8 @@ WHAT THE EVIDENCE SAYS ABOUT EACH FLAVOUR LINE: ${JSON.stringify(facts.flavour_e
 
 Use only these facts and evidence notes. Do not add a fact, a number, a name or a reference (a song, a film, a person) that is not in them. When the evidence says nothing about something, leave that field null rather than guessing.
 
+RARITY: the rarities in FACTS are settled, partly from the game files, and win over anything the evidence notes say about rarity (a page that calls it common-only is wrong when FACTS lists more). Say what rarities it spawns at only as FACTS lists them, or not at all. Common, uncommon, rare, epic, legendary and pearlescent are rarity tiers here, so never use them in their everyday sense: a generic or non-unique name is "generic" or "standard", not "common"; something hard to find is "seldom seen" or "scarce", not "rare" or "uncommon".
+
 COLUMN RULES
 ${schemaForPrompt(['items', 'item_flavours', 'prefixes', 'parts'])}
 
@@ -367,6 +369,14 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
   onStep?.(`Waiting on the agent: deciding the facts for ${row.name}`)
   const facts = await runAgentJson({ prompt: itemFactsPrompt(row, evidence, v, published, cards), step: `deciding the facts for ${row.name}`, candidateId: id }, (raw) => cleanItemFacts(raw as Record<string, unknown>, row, v))
 
+  // The game files settle a rarity the pages leave at blue or below, unless LootLemon has the item.
+  // Settled before the prose, so the prose describes the rarities that will be stored.
+  const fix = gameRarityFix(row.pathKey, facts.value, evidence.own.map((c) => c.url))
+  if (fix) {
+    facts.value.rarities = fix.rarities
+    facts.value.conflicts.push(fix.note)
+  }
+
   onStep?.(`Waiting on the agent: writing the ${row.name} prose`)
   const prose = await runAgentJson({ prompt: itemProsePrompt(row.name, facts.value, published), step: `writing the ${row.name} prose`, candidateId: id, effort: 'low', agent: facts.agent }, validateProse)
 
@@ -423,12 +433,6 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
     references: [...evidence.own.map((c) => c.url), ...evidence.shared.filter((s) => s.direct).map((s) => s.capture.url)],
     changed: Object.fromEntries(Object.entries(p.changed ?? {}).filter(([, why]) => !!why)) as Record<string, string>,
     conflicts: [...f.conflicts, ...cardNotes, ...reasons, ...(evidence.missing.length ? [`${evidence.missing.length} saved page(s) have no capture yet and were not read.`] : [])],
-  }
-  // The game files settle a rarity the pages leave at blue or below, unless LootLemon has the item.
-  const fix = gameRarityFix(row.pathKey, draft, evidence.own.map((c) => c.url))
-  if (fix) {
-    draft.rarities = fix.rarities
-    draft.conflicts.push(fix.note)
   }
   const saved = saveProposal(id, draft, { agent: facts.agent, model: facts.model, proseModel: `${prose.agent === facts.agent ? '' : `${prose.agent} `}${prose.model} (low effort)`, published, inputsHash: inputsHash(evidence) })
   return { draft: saved.data, facts, prose }

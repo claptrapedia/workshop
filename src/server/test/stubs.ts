@@ -5,6 +5,7 @@ import path from 'node:path'
  * Stub `claude` and `codex` CLIs for tests. The stub reads the prompt on stdin and answers
  * from files in a replies folder: find.json for Find pages, facts.json for the facts step,
  * prose.json for the prose step, other.txt for anything else. FAIL_ALL=1 makes both fail.
+ * The last prompt each reply answered is saved beside it, as prose.json.prompt and so on.
  */
 export function installStubAgents(root: string): { replies: string; reply: (name: string, value: unknown) => void } {
   const bin = path.join(root, 'bin')
@@ -24,6 +25,7 @@ case "$input" in
   *) file="$dir/other.txt" ;;
 esac
 if [ ! -f "$file" ]; then echo "no stub reply for this prompt" >&2; exit 5; fi
+printf '%s' "$input" > "$file.prompt"
 `
   const claude = `#!/bin/sh
 model="claude-sonnet-5-5"
