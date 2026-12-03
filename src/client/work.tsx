@@ -14,7 +14,7 @@ type WorkContextValue = {
   setFocus: (id: string | null) => void
 }
 
-const IDLE: BarState = { mode: 'idle', label: 'Idle', progress: 0, run: null }
+const IDLE: BarState = { mode: 'idle', label: 'Idle', progress: 0, run: null, queued: 0 }
 
 const Ctx = createContext<WorkContextValue | null>(null)
 

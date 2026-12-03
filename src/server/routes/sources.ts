@@ -3,7 +3,7 @@ import path from 'node:path'
 import { HttpError, sendFile, type Router } from '../http.ts'
 import { now, run } from '../store/db.ts'
 import { CaptureCheck, SITE_LABEL, captureSummary as summary, fetchCapture, getCapture, getProofs, issueTicket, normaliseUrl, runLootlemonProof, runWikiProof, saveExtensionCapture, siteOf, captureCard, cardDir } from '../sources/captures.ts'
-import { invalidate, log, task } from '../work.ts'
+import { invalidate, log, setQueued, task } from '../work.ts'
 
 export function setAttention(candidateId: string, step: string, message: string, detail: string | null): void {
   run(
@@ -22,8 +22,31 @@ export function clearAttention(candidateId: string, step?: string): void {
   else run('DELETE FROM attention WHERE candidate_id = ?', candidateId)
 }
 
+/*
+ * One page is fetched at a time. Fetch clicks, Fetch all and runs all wait in the same line, so
+ * the sites see one request at a time and only one browser tab renders. The bar shows how many
+ * are waiting.
+ */
+let lineTail: Promise<unknown> = Promise.resolve()
+let waiting = 0
+const waitingUrls = new Set<string>()
+
+export function inFetchLine<T>(fn: () => Promise<T>): Promise<T> {
+  setQueued(++waiting)
+  const turn = lineTail.then(() => {
+    setQueued(--waiting)
+    return fn()
+  })
+  lineTail = turn.catch(() => {})
+  return turn
+}
+
 /** Fetch with the bar label, the log line and Needs attention on failure. Shared by the item screen and runs. */
-export async function fetchWithReport(url: string, owner: { candidateId?: string | null; name: string }): Promise<{ ok: boolean; factsChanged: boolean; message: string }> {
+export function fetchWithReport(url: string, owner: { candidateId?: string | null; name: string }): Promise<{ ok: boolean; factsChanged: boolean; message: string }> {
+  return inFetchLine(() => fetchNow(url, owner))
+}
+
+async function fetchNow(url: string, owner: { candidateId?: string | null; name: string }): Promise<{ ok: boolean; factsChanged: boolean; message: string }> {
   const site = siteOf(url)
   try {
     const result = await fetchCapture(url)
@@ -99,9 +122,19 @@ export function sourceRoutes(router: Router): void {
     const body = (await ctx.body()) as { url?: string; candidateId?: string | null; name?: string }
     const url = normaliseUrl(String(body.url ?? ''))
     const name = body.name || url
-    const out = await task(`Fetching the ${name} ${SITE_LABEL[siteOf(url)]} page`, async () => fetchWithReport(url, { candidateId: body.candidateId ?? null, name }))
-    if (out.factsChanged) void followFactsChange(url)
-    return out
+    // A page already waiting in the line is not added twice.
+    if (waitingUrls.has(url)) return { queued: true, already: true }
+    waitingUrls.add(url)
+    // The click returns at once; the fetch reports to the bar and the log when its turn comes.
+    void inFetchLine(() => {
+      waitingUrls.delete(url)
+      return task(`Fetching the ${name} ${SITE_LABEL[siteOf(url)]} page`, () => fetchNow(url, { candidateId: body.candidateId ?? null, name }))
+    })
+      .then((out) => {
+        if (out.factsChanged) void followFactsChange(url)
+      })
+      .catch((error: Error) => log({ level: 'error', action: 'fetch', candidate_id: body.candidateId ?? null, message: `${name} · fetch failed. ${error.message}`, detail: error.stack }))
+    return { queued: true }
   })
 
   router.post('/api/captures/ticket', async (ctx) => {

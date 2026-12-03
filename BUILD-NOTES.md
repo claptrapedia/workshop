@@ -234,3 +234,7 @@ The workshop no longer collects pictures from fetched pages. The `source_images`
 - The prompt lists the library pages the row already gets, so the agent does not search for them.
 - Every page left out (before the agent, or refused after) goes in the log line's detail; when nothing is found, Needs attention lists them with the reason, and says when the only pages found were for another game.
 - Every row has Search images under its card image (or in its place): Google Images for the narrow search ("Name" Borderlands 1 kind), plus Wiki files (the wiki's file search, Special:Search ns 6), and Google Images limited to the wiki and to LootLemon.
+
+## One fetch at a time
+
+Every page fetch (the Fetch button, Fetch all, and runs) waits in one line in `routes/sources.ts`, so the sites get one request at a time and one browser tab renders. A Fetch click returns at once and reports to the bar and the log when its turn comes; clicking Fetch on a page that is already waiting does not add it twice. The bar shows "N queued" beside running while fetches wait. Fetches started together share one Chromium launch.

@@ -92,6 +92,11 @@ export default function WorkBar({ ready }: { ready: boolean }) {
             >
               {idle ? 'idle' : paused ? 'paused' : 'running'}
             </Box>
+            {bar.queued > 0 && (
+              <Box component="span" className="tnum" title="Page fetches waiting for their turn" sx={{ fontFamily: MONO, borderRadius: '3.6px', border: '1px solid rgba(0,240,255,0.4)', px: '6px', py: '2px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.primary }}>
+                {bar.queued} queued
+              </Box>
+            )}
             {run && (
               <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, color: C.mutedFg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} className="tnum">
                 {run.done} done · {run.skipped} skipped · {run.left} left

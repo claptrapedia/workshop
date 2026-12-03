@@ -16,11 +16,12 @@ type Task = { id: number; label: string; progress: number | null }
 let nextTask = 1
 const tasks: Task[] = []
 let runState: BarState['run'] = null
+let queued = 0
 
 export function barState(): BarState {
   const top = tasks[tasks.length - 1]
   if (top) {
-    return { mode: 'working', label: top.label, progress: top.progress, run: runState }
+    return { mode: 'working', label: top.label, progress: top.progress, run: runState, queued }
   }
   if (runState) {
     const total = runState.done + runState.skipped + runState.left
@@ -30,9 +31,10 @@ export function barState(): BarState {
       label: runState.label,
       progress,
       run: runState,
+      queued,
     }
   }
-  return { mode: 'idle', label: 'Idle', progress: 0, run: null }
+  return { mode: 'idle', label: 'Idle', progress: 0, run: null, queued }
 }
 
 function emitBar(): void {
@@ -66,6 +68,12 @@ export async function task<T>(label: string, fn: (handle: TaskHandle) => Promise
     if (index >= 0) tasks.splice(index, 1)
     emitBar()
   }
+}
+
+/** How many jobs are waiting their turn, shown on the bar. */
+export function setQueued(n: number): void {
+  queued = n
+  emitBar()
 }
 
 export function setRun(next: BarState['run']): void {
