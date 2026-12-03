@@ -118,4 +118,6 @@ export type CandidateDetail = ListRow & {
   attention: { step: string; message: string; detail: string | null; at: string } | null
   /** The rarities in the item's draft (the approved revision when there is one). Empty before a draft. */
   rarities: string[]
+  /** Legendary or pearlescent when the game files say so for this row's own record. */
+  extractRarity: 'legendary' | 'pearlescent' | null
 }

@@ -201,6 +201,8 @@ export function getDb(): DatabaseSync {
   db.exec('CREATE TABLE IF NOT EXISTS finds (candidate_id TEXT PRIMARY KEY, found_at TEXT NOT NULL, pages INTEGER NOT NULL)')
   if (!hadFinds) db.exec("INSERT OR IGNORE INTO finds SELECT candidate_id, MIN(added_at), COUNT(*) FROM sources WHERE added_by = 'agent' GROUP BY candidate_id")
   ensureColumns(db, 'captures', { card_src: 'TEXT', card_file: 'TEXT', card_hash: 'TEXT', card_reading: 'TEXT' })
+  // The legendary and pearlescent rarities the extract states, by asset path (extract/rarity.ts).
+  db.exec('CREATE TABLE IF NOT EXISTS extract_rarities (path_key TEXT PRIMARY KEY, rarity TEXT NOT NULL)')
   // Source images were collected here once; that feature is gone.
   db.exec('DROP TABLE IF EXISTS source_images')
   return db

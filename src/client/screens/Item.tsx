@@ -57,10 +57,10 @@ function RenameField({ item }: { item: CandidateDetail }) {
 /** Only these get the badge beside the name. Common to epic do not. */
 const TOP_RARITIES = ['legendary', 'pearlescent']
 
-function TopRarity({ rarity }: { rarity: string }) {
+function TopRarity({ rarity, from }: { rarity: string; from: string }) {
   const color = RARITY[rarity]!
   return (
-    <Box component="span" title={`The draft lists ${rarity} as a rarity`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, borderRadius: '3.6px', border: `1px solid ${color}`, bgcolor: `${color}1f`, px: 1.25, py: 0.6, fontFamily: MONO, fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.18em', color, boxShadow: `0 0 14px -2px ${color}88, inset 0 0 10px -4px ${color}66`, '& svg': { width: 15, height: 15 } }}>
+    <Box component="span" title={`${rarity[0]!.toUpperCase()}${rarity.slice(1)}, from ${from}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, borderRadius: '3.6px', border: `1px solid ${color}`, bgcolor: `${color}1f`, px: 1.25, py: 0.6, fontFamily: MONO, fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.18em', color, boxShadow: `0 0 14px -2px ${color}88, inset 0 0 10px -4px ${color}66`, '& svg': { width: 15, height: 15 } }}>
       <Sparkles /> {rarity}
     </Box>
   )
@@ -301,7 +301,7 @@ export default function Item() {
               <Box component="h1" sx={{ m: 0, fontWeight: 800, textTransform: 'uppercase', lineHeight: 1, letterSpacing: '-0.01em', fontSize: { xs: 30, md: 40 }, color: item.removed ? C.mutedFg : C.foreground }}>
                 {item.name || '(no name)'}
               </Box>
-              {TOP_RARITIES.filter((r) => item.rarities.includes(r)).map((r) => <TopRarity key={r} rarity={r} />)}
+              {TOP_RARITIES.filter((r) => item.rarities.includes(r) || item.extractRarity === r).map((r) => <TopRarity key={r} rarity={r} from={item.extractRarity === r ? (item.rarities.includes(r) ? 'the game files and the draft' : 'the game files') : 'the draft'} />)}
             </Box>
             <Box sx={{ mt: 1, fontFamily: MONO, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.14em', color: C.mutedFg }}>
               {item.group === 'base' ? item.pathOriginal : `extract name · ${item.extractName || '—'}`}

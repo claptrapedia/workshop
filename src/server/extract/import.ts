@@ -8,6 +8,7 @@ import { buildCandidates, type Candidate } from './candidates.ts'
 import { scanExtract } from './read.ts'
 import { runRules } from './rules.ts'
 import { EXTRACT_ID } from '../../shared/vocab.ts'
+import { storeTopRarities } from './rarity.ts'
 
 /** What the capture's manifest must say. Anything else is a different capture. */
 export const EXPECTED = {
@@ -163,6 +164,7 @@ export function installExtract(staged: { dir: string; manifest: Loose }): Import
   fs.renameSync(staged.dir, target)
   try {
     const summary = indexExtract(target)
+    storeTopRarities(target)
     const m = staged.manifest
     metaSet('extract', JSON.stringify({
       name: EXPECTED.name,

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { paths } from './config.ts'
 import { all, now, one, run, tx } from './store/db.ts'
 import { matchImage } from './images.ts'
+import { topRarityOf } from './extract/rarity.ts'
 import { baseAsRow } from './research/base.ts'
 import { groupKey } from '../shared/groups.ts'
 import type { CandidateDetail, GroupNode, ListRow, RawRecord } from '../shared/types.ts'
@@ -326,6 +327,7 @@ export function detail(id: string): CandidateDetail | null {
     records,
     attention: attention ?? null,
     rarities: draftRarities(id),
+    extractRarity: topRarityOf(row.pathKey),
   }
 }
 

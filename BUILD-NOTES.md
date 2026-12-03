@@ -238,3 +238,7 @@ The workshop no longer collects pictures from fetched pages. The `source_images`
 ## One fetch at a time
 
 Every page fetch (the Fetch button, Fetch all, and runs) waits in one line in `routes/sources.ts`, so the sites get one request at a time and one browser tab renders. A Fetch click returns at once and reports to the bar and the log when its turn comes; clicking Fetch on a page that is already waiting does not add it twice. The bar shows "N queued" beside running while fetches wait. Fetches started together share one Chromium launch.
+
+## Legendary and pearlescent badges
+
+The item page puts a Legendary or Pearlescent badge beside the name, never a lower rarity. It comes from the game files when they say so, and from the draft's rarities otherwise. `extract/rarity.ts` scans the extract on import (and once at startup for a store indexed before it existed) into `extract_rarities`: legendary is an object whose own Rarity is a `...Rarity6_Legendary` attribute (49 weapon titles, the Ironclad, Omega and Rose shields); pearlescent is a legendary title named in the TitleList of a DLC3 unique part that a `Pearlescent_PartCollections` collection uses (the nine DLC3 pearlescents). Class mods, grenade mods and artifacts roll their rarity from parts, so only their draft can give them a badge.
