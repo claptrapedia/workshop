@@ -242,3 +242,9 @@ Every page fetch (the Fetch button, Fetch all, and runs) waits in one line in `r
 ## Legendary and pearlescent badges
 
 The item page puts a Legendary or Pearlescent badge beside the name, never a lower rarity. It comes from the game files when they say so, and from the draft's rarities otherwise. `extract/rarity.ts` scans the extract on import (and once at startup for a store indexed before it existed) into `extract_rarities`: legendary is an object whose own Rarity is a `...Rarity6_Legendary` attribute (49 weapon titles, the Ironclad, Omega and Rose shields); pearlescent is a legendary title named in the TitleList of a DLC3 unique part that a `Pearlescent_PartCollections` collection uses (the nine DLC3 pearlescents). Class mods, grenade mods and artifacts roll their rarity from parts, so only their draft can give them a badge.
+
+## No internal game names in prose
+
+Description and notes stay plain text, written for a player. The shared style rule tells every writer (items, enemies, locations, missions, base rows) never to use an internal game-file name: no part ids (`body5`, `mag3`, "the fifth barrel"), no asset names (`Material_Maliwan_2`, `acc5_Maliwan_Firehawk`), nothing with an underscore or a dotted path. It says what the part does instead ("a six-shot magazine", "the TMP body"). Named parts a player sees (the Invader sight, the Masher accessory) keep their names.
+
+`src/shared/prose-check.ts` finds any that slip through. The draft panel lists them in a red box, live as you edit, and a freshly written draft that has any logs a warning. Patch versions (`v1.3.0`) and model names (`TMP88`) are not flagged. The repeater pistol and revolver drafts written before the rule were reworded by hand through `editDraft`, after the snapshot "Before rewording part names".

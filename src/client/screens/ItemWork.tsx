@@ -13,6 +13,7 @@ import { WebSearch } from '../ui/web-search.tsx'
 import { LIBRARY, LibraryHitRow, LibraryPicker, type LibraryHit } from '../ui/library-pages.tsx'
 import type { CandidateDetail } from '../../shared/types.ts'
 import type { Draft, DraftRecord, ItemDraft } from '../../shared/draft.ts'
+import { internalNames } from '../../shared/prose-check.ts'
 
 type SourcesData = {
   own: { url: string; site: string; state: string; addedBy: string; note: string | null; capture: CaptureSummary }[]
@@ -215,6 +216,26 @@ function GenericFields({ draft, set, published }: { draft: Exclude<Draft, ItemDr
   )
 }
 
+/** Flags internal game-file names (body5, Material_Maliwan_2) left in the prose, live as the draft is edited. */
+function InternalNames({ draft }: { draft: Draft }) {
+  const hits = internalNames(draft)
+  if (!hits.length) return null
+  return (
+    <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(255,0,85,0.06)', p: 1.5 }}>
+      <Kicker color={C.danger}>internal game names in the prose</Kicker>
+      <Box sx={{ mt: 0.75, fontSize: 13, color: C.mutedFg }}>A player never sees these. Say what the part does or looks like instead, then save.</Box>
+      <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 14, lineHeight: 1.6, color: C.foreground }}>
+        {hits.map((h) => (
+          <li key={h.field}>
+            <Box component="span" sx={{ fontFamily: MONO, fontSize: 12, color: C.mutedFg, mr: 1 }}>{h.field}</Box>
+            {h.names.map((n, i) => <Box key={n} component="span">{i ? ', ' : ''}<Box component="code" sx={{ fontFamily: MONO, fontSize: 13, color: C.danger }}>{n}</Box></Box>)}
+          </li>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
 function DraftPanel({ item }: { item: CandidateDetail }) {
   const { data: record } = useDraft(item.id)
   const act = useAction()
@@ -257,6 +278,7 @@ function DraftPanel({ item }: { item: CandidateDetail }) {
           ) : (
             <GenericFields draft={local} set={set} published={record.published} />
           )}
+          <InternalNames draft={local} />
           {local.conflicts?.length > 0 && (
             <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(251,191,36,0.35)', bgcolor: 'rgba(251,191,36,0.06)', p: 1.5 }}>
               <Kicker color={C.amber}>conflicts, uncertain matches and unknowns</Kicker>

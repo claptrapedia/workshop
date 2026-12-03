@@ -11,6 +11,7 @@ import { clearAttention, fetchWithReport, setAttention } from './sources.ts'
 import { invalidate, log, task } from '../work.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
+import { internalNames } from '../../shared/prose-check.ts'
 
 function row(id: string) {
   const r = findRow(id)
@@ -98,6 +99,8 @@ export async function writeWithReport(id: string, onStep?: (label: string) => vo
     const message = `${r.name} · draft written by ${AGENTS[out.facts.agent].label} (${out.facts.model}).${prose}`
     clearAttention(id, 'draft')
     log({ level: 'success', action: 'draft', candidate_id: id, message })
+    const leaked = internalNames(out.draft)
+    if (leaked.length) log({ level: 'warning', action: 'draft', candidate_id: id, message: `${r.name} · the prose names internal game parts (${[...new Set(leaked.flatMap((h) => h.names))].join(', ')}). Reword them on the item page before approving.` })
     invalidate('draft', 'candidate', 'list', 'groups', 'sources')
     return { ok: true, message }
   } catch (error) {
