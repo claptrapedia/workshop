@@ -8,7 +8,7 @@ import { findPages } from '../research/find.ts'
 import { NoEvidence, writeDraft } from '../research/write.ts'
 import { DraftLocked, approveDraft, editDraft, getDraft, unapproveDraft } from '../research/drafts.ts'
 import { clearAttention, fetchWithReport, setAttention } from './sources.ts'
-import { invalidate, log, task } from '../work.ts'
+import { invalidate, log, setDraftsQueued, task } from '../work.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
 import { internalNames } from '../../shared/prose-check.ts'
@@ -90,8 +90,42 @@ export async function findWithReport(id: string): Promise<{ ok: boolean; stored:
   }
 }
 
-/** Write a draft with the log line and Needs attention on failure. Shared by the item screen and runs. */
-export async function writeWithReport(id: string, onStep?: (label: string) => void): Promise<{ ok: boolean; message: string; hard?: Error }> {
+/*
+ * One draft is written at a time. Write draft clicks, runs and rewrites after a page changes wait
+ * in the same line, in the order they came, so a second click never cuts into the first. The bar
+ * names the drafts waiting.
+ */
+let draftTail: Promise<unknown> = Promise.resolve()
+let draftWriting = false
+const draftsWaiting: { id: string; name: string }[] = []
+/** Rows with a click waiting or being written, so a second click on the same row is not added twice. */
+const draftClicked = new Set<string>()
+
+export function inDraftLine<T>(who: { id: string; name: string }, fn: () => Promise<T>): Promise<T> {
+  const entry = { ...who }
+  draftsWaiting.push(entry)
+  setDraftsQueued(draftsWaiting.map((d) => d.name))
+  const turn = draftTail.then(async () => {
+    draftsWaiting.splice(draftsWaiting.indexOf(entry), 1)
+    setDraftsQueued(draftsWaiting.map((d) => d.name))
+    draftWriting = true
+    try {
+      return await fn()
+    } finally {
+      draftWriting = false
+    }
+  })
+  draftTail = turn.catch(() => {})
+  return turn
+}
+
+/** Write a draft with the log line and Needs attention on failure, in its turn. Shared by the item screen and runs. */
+export function writeWithReport(id: string, onStep?: (label: string) => void): Promise<{ ok: boolean; message: string; hard?: Error }> {
+  const r = row(id)
+  return inDraftLine({ id: r.id, name: r.name }, () => writeNow(id, onStep))
+}
+
+async function writeNow(id: string, onStep?: (label: string) => void): Promise<{ ok: boolean; message: string; hard?: Error }> {
   const r = row(id)
   try {
     const out = await writeDraft(id, onStep)
@@ -201,13 +235,20 @@ export function researchRoutes(router: Router): void {
     return getDraft(r.id)
   })
 
+  // The click returns at once. The draft waits its turn in the draft line, then reports to the bar and the log.
   router.post('/api/candidates/:id/draft/write', (ctx) => {
     const r = row(ctx.params.id!)
-    return task(`Writing the ${r.name} draft`, async (bar) => {
-      const out = await writeWithReport(r.id, (label) => bar.label(label))
-      if (out.hard) throw new HttpError(409, out.message)
-      return out
-    })
+    if (draftClicked.has(r.id)) return { queued: true, already: true }
+    draftClicked.add(r.id)
+    const ahead = draftsWaiting.length + (draftWriting ? 1 : 0)
+    if (ahead) log({ level: 'note', action: 'draft', candidate_id: r.id, message: `${r.name} · queued to be written, ${ahead === 1 ? 'after the draft being written now' : `with ${ahead} ahead of it`}.` })
+    void inDraftLine({ id: r.id, name: r.name }, () => task(`Writing the ${r.name} draft`, (bar) => writeNow(r.id, (label) => bar.label(label))))
+      .then((out) => {
+        if (out.hard) log({ level: 'error', action: 'draft', candidate_id: r.id, message: out.message })
+      })
+      .catch((error: Error) => log({ level: 'error', action: 'draft', candidate_id: r.id, message: `${r.name} · the draft was not written. ${error.message}`, detail: error.stack }))
+      .finally(() => draftClicked.delete(r.id))
+    return { queued: true, ahead }
   })
 
   router.post('/api/candidates/:id/draft', async (ctx) => {

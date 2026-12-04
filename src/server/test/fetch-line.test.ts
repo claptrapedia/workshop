@@ -25,7 +25,7 @@ describe('the fetch line', () => {
     const job = (name: string) => async () => {
       running++
       most = Math.max(most, running)
-      counts.push(barState().queued)
+      counts.push(barState().queued.fetches)
       events.push(`start ${name}`)
       await tick()
       events.push(`end ${name}`)
@@ -33,12 +33,12 @@ describe('the fetch line', () => {
       return name
     }
     const all = Promise.all(['a', 'b', 'c', 'd'].map((n) => inFetchLine(job(n))))
-    assert.equal(barState().queued, 4, 'all four wait before the first turn starts')
+    assert.equal(barState().queued.fetches, 4, 'all four wait before the first turn starts')
     assert.deepEqual(await all, ['a', 'b', 'c', 'd'])
     assert.equal(most, 1, 'never two at once')
     assert.deepEqual(events, ['start a', 'end a', 'start b', 'end b', 'start c', 'end c', 'start d', 'end d'])
     assert.deepEqual(counts, [3, 2, 1, 0], 'the waiting count drops as each one starts')
-    assert.equal(barState().queued, 0)
+    assert.equal(barState().queued.fetches, 0)
   })
 
   test('a failed fetch does not hold up the ones behind it', async () => {

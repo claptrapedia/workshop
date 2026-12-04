@@ -237,7 +237,7 @@ The workshop no longer collects pictures from fetched pages. The `source_images`
 
 ## One fetch at a time
 
-Every page fetch (the Fetch button, Fetch all, and runs) waits in one line in `routes/sources.ts`, so the sites get one request at a time and one browser tab renders. A Fetch click returns at once and reports to the bar and the log when its turn comes; clicking Fetch on a page that is already waiting does not add it twice. The bar shows "N queued" beside running while fetches wait. Fetches started together share one Chromium launch.
+Every page fetch (the Fetch button, Fetch all, and runs) waits in one line in `routes/sources.ts`, so the sites get one request at a time and one browser tab renders. A Fetch click returns at once and reports to the bar and the log when its turn comes; clicking Fetch on a page that is already waiting does not add it twice. The bar shows "N fetches queued" beside running while fetches wait. Fetches started together share one Chromium launch.
 
 ## Legendary and pearlescent badges
 
@@ -264,3 +264,7 @@ After a draft is written, `research/game-rarity.ts` applies the operator's rule:
 Checked against 125 weapon drafts: every legendary and pearlescent matched, fixed-part uniques matched exactly (Krom's Sidearm epic, The Clipper rare, The Dove uncommon, Patton rare), and the Rose, Ironclad and Omega come out pearlescent, which corrected their badge (they carry the legendary marker). The existing drafts were backfilled once through `editDraft` (36 changed, after the operator's snapshot backup-003).
 
 The rarity check runs on the facts, before the prose step, so the prose agent writes from the rarities that are stored. The prose prompt's RARITY rule says the FACTS rarities win over any evidence note, and that the tier words (common, uncommon, rare, epic, legendary, pearlescent) are only ever tiers: a non-unique name is "generic" or "standard", something hard to find is "seldom seen" or "scarce". `rarityClaims` in `src/shared/prose-check.ts` flags prose that pins the item to one tier its rarities do not match ("appears only at common rarity" on a Common to Epic item); the draft panel shows them in a red box. The drafts written before this were reworded by hand through `editDraft` (31 drafts).
+
+## Write draft waits its turn (2026-12-04)
+
+Drafts are written one at a time, in a line in `routes/research.ts` (`inDraftLine`). The Write draft button on an item returns at once: click Bandit Raider, then Badass Bruiser, and Bandit Raider carries on while Badass Bruiser waits, then is written. Runs and the rewrite after a page's facts change wait in the same line. The bar shows "N drafts queued" beside running, with the names in order on hover, and the log says when a click had to wait. Clicking Write draft again on a row already waiting or being written does not add it twice. A failed draft does not hold up the ones behind it. An agent or catalogue that is down goes to the log, since the click has already returned.

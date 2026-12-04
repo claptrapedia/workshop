@@ -16,7 +16,7 @@ type Task = { id: number; label: string; progress: number | null }
 let nextTask = 1
 const tasks: Task[] = []
 let runState: BarState['run'] = null
-let queued = 0
+let queued: BarState['queued'] = { fetches: 0, drafts: [] }
 
 export function barState(): BarState {
   const top = tasks[tasks.length - 1]
@@ -70,9 +70,15 @@ export async function task<T>(label: string, fn: (handle: TaskHandle) => Promise
   }
 }
 
-/** How many jobs are waiting their turn, shown on the bar. */
+/** How many page fetches are waiting their turn, shown on the bar. */
 export function setQueued(n: number): void {
-  queued = n
+  queued = { ...queued, fetches: n }
+  emitBar()
+}
+
+/** The drafts waiting their turn, by row name, shown on the bar. */
+export function setDraftsQueued(names: string[]): void {
+  queued = { ...queued, drafts: [...names] }
   emitBar()
 }
 

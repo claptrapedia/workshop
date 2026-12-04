@@ -32,8 +32,8 @@ export type BarState = {
   label: string
   progress: number | null
   run: RunInfo | null
-  /** Page fetches waiting for their turn behind the one in progress. */
-  queued: number
+  /** Waiting for their turn behind the one in progress: page fetches (a count) and drafts (the row names, in click order). */
+  queued: { fetches: number; drafts: string[] }
 }
 
 export type AppState = {

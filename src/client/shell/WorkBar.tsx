@@ -11,6 +11,8 @@ const RAINBOW = 'linear-gradient(90deg,#00F0FF 0%,#A5FF00 26%,#FFD400 46%,#FF8A1
 const PAUSED = 'linear-gradient(90deg,#FFD400 0%,#FF8A1F 100%)'
 
 const PAD = { px: { xs: 2.5, md: 4, xl: 5 } }
+/** A waiting-line count beside the state chip. */
+const QUEUED = { fontFamily: MONO, borderRadius: '3.6px', border: '1px solid rgba(0,240,255,0.4)', px: '6px', py: '2px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.primary } as const
 
 function clock(iso: string): string {
   const d = new Date(iso)
@@ -92,9 +94,14 @@ export default function WorkBar({ ready }: { ready: boolean }) {
             >
               {idle ? 'idle' : paused ? 'paused' : 'running'}
             </Box>
-            {bar.queued > 0 && (
-              <Box component="span" className="tnum" title="Page fetches waiting for their turn" sx={{ fontFamily: MONO, borderRadius: '3.6px', border: '1px solid rgba(0,240,255,0.4)', px: '6px', py: '2px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.primary }}>
-                {bar.queued} queued
+            {bar.queued.drafts.length > 0 && (
+              <Box component="span" className="tnum" title={`Drafts waiting for their turn, in order: ${bar.queued.drafts.join(', ')}`} sx={QUEUED}>
+                {bar.queued.drafts.length} draft{bar.queued.drafts.length === 1 ? '' : 's'} queued
+              </Box>
+            )}
+            {bar.queued.fetches > 0 && (
+              <Box component="span" className="tnum" title="Page fetches waiting for their turn" sx={QUEUED}>
+                {bar.queued.fetches} fetch{bar.queued.fetches === 1 ? '' : 'es'} queued
               </Box>
             )}
             {run && (
