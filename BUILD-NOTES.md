@@ -289,5 +289,5 @@ The first enemies export wrote 199 enemies from 200 drafts: the base game's Gatl
 - **Finding the published row** no longer goes by name when the name is shared: only the id counts.
 - **Batch check**: two entries with one id in the same table is a problem ("… both use the id gatling-turret in catalogue.enemies"), and the clash check tells entries apart by their plan, not their id.
 - **Draft panel**: a red "the id clashes" box when another draft uses the same id, or the name is shared and the id is not the one the rule gives. Batch Approve leaves those drafts, marked needs attention.
-- **Drops and mission enemies by name**: when two share the name, the one from the same DLC as the draft that names it wins, then the base game's.
+- **Drops and mission enemies by name**: when two share the name, the one from the same DLC as the draft that names it wins, then the base game's. A row taken out of the Library does not count, even though its draft stays stored: Robot Revolution's Gatling Turret was removed on purpose, so a Robot Revolution mission naming it gets the base game's `gatling-turret`.
 - **Items need a schema change**: `catalogue.items` has `UNIQUE (game_id, name)`, which the game's own names break (two Cobras, two Defenders, four artifacts called Corrosive). That constraint is dropped or replaced in the database repo before items are migrated.

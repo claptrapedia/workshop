@@ -74,8 +74,11 @@ describe('ids for names that more than one row shares', () => {
     save('a', 'gatling-turret-robot-revolution', 'robot-revolution')
     save('b', 'gatling-turret', null)
     resolveDeps.published = async () => null
+    resolveDeps.working = () => new Set(['a', 'b'])
     assert.equal((await resolveRef('enemy', 'Gatling Turret', 'robot-revolution')).id, 'gatling-turret-robot-revolution')
     assert.equal((await resolveRef('enemy', 'Gatling Turret', null)).id, 'gatling-turret')
     assert.equal((await resolveRef('enemy', 'gatling turret', 'zombie-island')).id, 'gatling-turret', 'no Zombie Island one: the base game')
+    resolveDeps.working = () => new Set(['b'])
+    assert.equal((await resolveRef('enemy', 'Gatling Turret', 'robot-revolution')).id, 'gatling-turret', 'the Robot Revolution one was taken out of the Library: it shares the base game turret')
   })
 })
