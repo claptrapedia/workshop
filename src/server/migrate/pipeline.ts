@@ -86,7 +86,7 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
   // A part every item of a type shares is described by each item's pages: one version is written.
   const settled = settleSharedParts(plans)
   const ops = plans.flatMap((p) => p.ops)
-  const problems = [...sameIds(entries), ...rollProblems(ops), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
+  const problems = [...sameIds(entries), ...itemProblems(ops), ...rollProblems(ops), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {
     entries: entries.map((e) => ({ candidateId: e.candidateId, revision: e.revision, name: e.name, id: e.data.id })),
     plans,
@@ -128,6 +128,26 @@ export function rollProblems(ops: RowOp[]): string[] {
     // The card's element must be one of the item's elements (item_rolls_element_fkey). Checked when the item is new in this batch.
     const newItem = ops.some((x) => x.table === 'items' && x.kind === 'insert' && x.values.id === v.item_id)
     if (!blank(v.element_id) && newItem && !ops.some((x) => x.table === 'item_elements' && x.kind !== 'delete' && x.values.item_id === v.item_id && x.values.element_id === v.element_id)) out.push(`${v.item_id}: its card shows ${v.element_id}, which is not one of its elements.`)
+  }
+  return out
+}
+
+/**
+ * The item rules catalogue.items checks (items_subtype_check, items_character_check,
+ * items_projectile_check), so an item that breaks one is a problem before Test.
+ */
+export function itemProblems(ops: RowOp[]): string[] {
+  const out: string[] = []
+  for (const o of ops) {
+    if (o.table !== 'items' || o.kind === 'delete') continue
+    const v = o.values
+    const byCharacter = v.item_type_id === 'class-mod' || v.item_type_id === 'artifact'
+    if (byCharacter && !blank(v.subtype_id)) out.push(`${v.id}: a ${v.item_type_id} has no subtype, but this one has ${v.subtype_id}.`)
+    if (!byCharacter && blank(v.subtype_id)) out.push(`${v.id}: a ${v.item_type_id} needs a subtype. Choose one on the item page.`)
+    if (byCharacter && blank(v.character_id)) out.push(`${v.id}: a ${v.item_type_id} needs its character.`)
+    if (!byCharacter && !blank(v.character_id)) out.push(`${v.id}: a ${v.item_type_id} has no character, but this one has ${v.character_id}.`)
+    const pmin = v.projectile_min, pmax = v.projectile_max
+    if (!(blank(pmin) && blank(pmax)) && !(v.item_type_id === 'weapon' && !blank(pmin) && !blank(pmax) && Number(pmax) >= Number(pmin) && Number(pmin) >= 1)) out.push(`${v.id}: its projectile spread ${pmin ?? '–'} to ${pmax ?? '–'} is not allowed (weapons only, both set, at least 1, lowest first).`)
   }
   return out
 }

@@ -316,3 +316,13 @@ The weapons test failed on `item_rolls_type_check`: the 11 Eridian weapons' card
 - That check found two more: Kyros' Power's card read as shock and Firebomb's as explosive, while both pages (and the agent, in its notes) gave explosive and incendiary. The card image reader had misread the element icon. Both drafts were corrected and need approving again.
 - Write draft now keeps a card's numbers but not an element the item does not have: the agent's element wins, or the item's only element, or none.
 - On a scratch copy with the 149 weapons, the app's own Test migration passed on 5433 with the changed structure files.
+
+## Shields, grenade mods, class mods and artifacts pre-checked (2026-12-07)
+
+Before the operator queued the last four groups, the whole batch (105 items) was built and tested on 5433 from a scratch copy. It found three drafts the catalogue would refuse:
+
+- Longbow and Proximity Mine: the card reading put "Grenade Damage 212" in a text line, so the card had no damage, and it replaced the agent's roll, which had 212. Corrected to 212. Write draft now fills a number the card reading left empty from the agent's roll for the same card, and drops a card still missing a number its kind needs, with a note.
+- The generic Shield title had no subtype; every shield needs one. Set to standard (Shield is the plain shield's title).
+- `itemProblems` (`migrate/pipeline.ts`) checks items against `items_subtype_check`, `items_character_check` and `items_projectile_check`, as `rollProblems` does for cards, so these show before Test.
+
+With the corrections, the 105 items tested clean on 5433: 2,358 statements, two drop sources held back as agreed (Skar, Omega Assassins).

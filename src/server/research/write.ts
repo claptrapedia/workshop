@@ -406,7 +406,16 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
         fromCard.element_id = agent
         if (!agent) fromCard.multiplier = null
       }
+      // A number the card reading left empty (a grenade's damage read into a text line) keeps the
+      // agent's value from the same card or page, rather than wiping it.
+      if (f.roll) for (const k of Object.keys(fromCard) as (keyof typeof fromCard)[]) if (fromCard[k] === null && f.roll[k] !== null && k !== 'element_id' && k !== 'multiplier') (fromCard as Record<string, unknown>)[k] = f.roll[k]
       f.roll = fromCard
+      const t = f.item_type_id
+      const r = f.roll
+      if ((t === 'weapon' && (r.damage === null || r.accuracy === null || r.fire_rate === null)) || (t === 'shield' && (r.capacity === null || r.recharge_rate === null)) || (t === 'grenade-mod' && r.damage === null)) {
+        cardNotes.push('The card image is missing a number this kind of card needs, and no page gave it, so no roll was kept.')
+        f.roll = null
+      }
     }
   }
   const prefixSummary = new Map(p.prefixes.map((x) => [x.name.toLowerCase(), x.summary]))
