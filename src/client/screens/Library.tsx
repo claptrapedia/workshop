@@ -3,7 +3,7 @@ import { usePersisted } from '../persist.ts'
 import { Box, Button, InputBase, Switch, Tooltip } from '@mui/material'
 import { PhaseGroup, PhaseToolbar, REDO, RedoHelp, redoTip, type Phase } from '../ui/phases.tsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ChevronRight, ChevronsDownUp, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
+import { TriangleAlert, CheckCircle2, ChevronRight, ChevronsDownUp, CornerDownRight, FileArchive, ImageOff, Pencil, RefreshCw, RotateCcw, Search, Trash2, X, Check } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { KEYS, get, post } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
@@ -31,6 +31,16 @@ export function Thumb({ row, size = 36 }: { row: Pick<ListRow, 'image' | 'name'>
       ) : (
         <Box component="span" sx={{ fontFamily: MONO, fontSize: 14, lineHeight: 1, color: 'rgba(159,171,188,0.4)' }}>–</Box>
       )}
+    </Box>
+  )
+}
+
+/** A group's rows that need attention: apart from the counts, in the row's needs-attention colour. */
+function AttentionPill({ count }: { count: number }) {
+  const hue = STATUS.needs_attention!
+  return (
+    <Box component="span" title={`${count} ${count === 1 ? 'row needs' : 'rows need'} attention`} sx={{ ml: 1.5, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 0.6, borderRadius: 999, border: `1px solid ${hue}55`, bgcolor: `${hue}14`, color: hue, px: 1, py: 0.35, fontFamily: MONO, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.12em', whiteSpace: 'nowrap', '& svg': { width: 12, height: 12 } }}>
+      <TriangleAlert /> {count} need{count === 1 ? 's' : ''} attention
     </Box>
   )
 }
@@ -125,12 +135,11 @@ function GroupHeader({ node, depth, open, onToggle, onPhase, redo, library }: { 
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: APPROVED }} title="Approved drafts (exported ones included)">{node.approved}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.amber }} title="Needs attention">{node.attention}</Box>
-          <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: C.signal }} title="Exported">{node.done}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: C.primary, fontWeight: 700 }} title="Total">{node.total}</Box>
         </Box>
+        {node.attention > 0 && <AttentionPill count={node.attention} />}
       </Box>
       <PlaceLibraryButton scope={{ kind: 'group', value: node.key }} label={groupKeyLabel(node.key)} pages={library} />
       <PhaseGroup scope={`every row in ${node.label}`} redo={redo} onStart={onPhase} />
@@ -416,7 +425,7 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.violet }}>images</Box> / <Box component="span" sx={{ color: APPROVED }}>approvals</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.primary, fontWeight: 700 }}>total</Box></>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.violet }}>images</Box> / <Box component="span" sx={{ color: APPROVED }}>approvals</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.primary, fontWeight: 700 }}>total</Box></>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
         {visibleTop.map((node) => {
           const isOpen = openAt(open, node.key)
           return (
