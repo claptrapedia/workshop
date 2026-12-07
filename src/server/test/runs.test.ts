@@ -268,6 +268,10 @@ describe('runs', () => {
     assert.match(one<{ message: string }>('SELECT message FROM attention WHERE candidate_id = ?', leaky.id)!.message, /barrel3/)
     assert.match(one<{ message: string }>('SELECT message FROM attention WHERE candidate_id = ?', wrongTier.id)!.message, /only at common/)
     assert.ok(!one('SELECT 1 FROM queue WHERE candidate_id = ?', plain.id), 'approving queues nothing')
+    const node = lib.groupTree().find((g) => g.key === 'weapon')!.children.find((c) => c.key === 'weapon/smg')!
+    assert.equal(node.approved, smgs.filter((x) => ['approved', 'exported'].includes(drafts.getDraft(x.id)?.status ?? '')).length, 'the group counts its approvals')
+    assert.ok(node.approved >= open.length - 2 + 1, 'the drafts this run approved and the one approved by hand')
+    assert.ok(node.attention >= 2, 'the two left for the operator need attention')
     assert.equal(items(runs.startRun('approve', { kind: 'item', id: plain.id })).length, 0, 'already approved: skipped')
     await finish()
     for (const id of [...open.filter((id) => id !== leaky.id && id !== wrongTier.id), done.id]) drafts.unapproveDraft(id)

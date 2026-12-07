@@ -90,6 +90,8 @@ export type GroupNode = {
   family: string | null
   total: number
   found: number
+  /** Rows whose draft is approved, exported ones included. */
+  approved: number
   done: number
   attention: number
   /** Rows with a card image. */

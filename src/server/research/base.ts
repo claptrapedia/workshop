@@ -110,6 +110,7 @@ export function baseAsRow(key: string): Row | null {
     hasObject: false,
     typeCorrected: false,
     imageChosen: false,
+    approved: false,
   }
 }
 

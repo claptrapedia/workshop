@@ -59,6 +59,8 @@ export type Row = ListRow & {
   hasObject: boolean
   typeCorrected: boolean
   imageChosen: boolean
+  /** The draft has been approved (an exported draft was approved first), whatever needs attention says. */
+  approved: boolean
 }
 
 const SELECT = `
@@ -104,6 +106,7 @@ function toRow(j: Joined): Row {
     named: j.named === 1,
     origin: j.origin,
     status: statusOf(j),
+    approved: j.draft_status === 'approved' || j.draft_status === 'exported',
     found: !!j.found_at,
     image: takesCardImage(group) ? matchImage({ itemType: itemTypeId, name, characterId, group, family: j.family, chosen: imageChosen ? j.c_image : null }) : null,
     duplicates: [],
@@ -163,6 +166,7 @@ export function groupTree(rows = workingRows()): GroupNode[] {
   const tally = (list: Row[]) => ({
     total: list.length,
     found: list.filter((r) => r.found).length,
+    approved: list.filter((r) => r.approved).length,
     done: list.filter(isDone).length,
     attention: list.filter((r) => r.status === 'needs_attention').length,
     images: list.filter((r) => r.image).length,

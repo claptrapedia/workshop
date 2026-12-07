@@ -106,6 +106,7 @@ const SCROLL_KEY = 'library.scroll'
 
 /** Find pages has finished: blue, the first step. */
 const FOUND = '#2E9BFF'
+const APPROVED = C.pink
 
 function GroupHeader({ node, depth, open, onToggle, onPhase, redo, library }: { node: GroupNode; depth: number; open: boolean; onToggle: () => void; onPhase: (job: Phase) => void; redo: boolean; library: LibraryPage[] }) {
   return (
@@ -119,11 +120,13 @@ function GroupHeader({ node, depth, open, onToggle, onPhase, redo, library }: { 
         <Box component="span" className="tnum" sx={{ flexShrink: 0, fontFamily: MONO, fontSize: 13 }}>
           <Box component="span" sx={{ color: FOUND }} title="Find pages has finished for these">{node.found}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.signal }} title="Exported">{node.done}</Box>
+          <Box component="span" sx={{ color: C.violet }} title="Rows with a card image">{node.images}</Box>
+          <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
+          <Box component="span" sx={{ color: APPROVED }} title="Approved drafts (exported ones included)">{node.approved}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: C.amber }} title="Needs attention">{node.attention}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
-          <Box component="span" sx={{ color: C.violet }} title="Rows with a card image">{node.images}</Box>
+          <Box component="span" sx={{ color: C.signal }} title="Exported">{node.done}</Box>
           <Box component="span" sx={{ color: 'rgba(159,171,188,0.4)' }}> / </Box>
           <Box component="span" sx={{ color: C.primary, fontWeight: 700 }} title="Total">{node.total}</Box>
         </Box>
@@ -411,7 +414,7 @@ export default function Library() {
 
       {noImage && <NoImagePanel onClose={() => setNoImage(false)} />}
 
-      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / <Box component="span" sx={{ color: C.violet }}>images</Box> / <Box component="span" sx={{ color: C.primary, fontWeight: 700 }}>total</Box></>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
+      <Panel title="Groups" kicker={<><Box component="span" sx={{ color: FOUND }}>pages found</Box> / <Box component="span" sx={{ color: C.violet }}>images</Box> / <Box component="span" sx={{ color: APPROVED }}>approvals</Box> / <Box component="span" sx={{ color: C.amber }}>needs attention</Box> / <Box component="span" sx={{ color: C.signal }}>done</Box> / <Box component="span" sx={{ color: C.primary, fontWeight: 700 }}>total</Box></>} accent={C.primary} dense actions={<><Box component="span" sx={{ fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: C.mutedFg }}>{rows.length.toLocaleString('en-GB')} shown</Box><MonoButton sx={{ fontSize: 11, py: '4px' }} disabled={!anyGroupOpen} onClick={() => setOpen((m) => collapseStep(m, groups, (k) => openAt(m, k)))} title={anyGroupOpen ? 'Closes the deepest open level; click again for the next level up' : 'Everything is collapsed'}><ChevronsDownUp />Collapse</MonoButton></>}>
         {visibleTop.map((node) => {
           const isOpen = openAt(open, node.key)
           return (
