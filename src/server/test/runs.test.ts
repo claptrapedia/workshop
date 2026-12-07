@@ -242,6 +242,37 @@ describe('runs', () => {
     drafts.unapproveDraft(c.id)
   })
 
+  test('Approve drafts over a subtype approves each plain draft, leaves a red-box draft marked needs attention, and skips the rest', async () => {
+    await runs.stopAllRuns()
+    const items = (r: { items: string }) => JSON.parse(r.items) as string[]
+    const base = drafts.getDraft(smgs[2]!.id)!.data as Record<string, unknown>
+    const meta = { agent: 'claude', model: 'test', proseModel: null, published: null, inputsHash: 'x' }
+    const [plain, leaky, wrongTier, done] = [smgs[4]!, smgs[5]!, smgs[6]!, smgs[7]!]
+    drafts.saveProposal(plain.id, { ...base, name: plain.name, description: 'A fast Maliwan SMG.' } as never, meta)
+    drafts.saveProposal(leaky.id, { ...base, name: leaky.name, description: 'It always spawns with barrel3.' } as never, meta)
+    drafts.saveProposal(wrongTier.id, { ...base, name: wrongTier.name, rarities: ['common', 'uncommon', 'rare', 'epic'], description: 'It appears only at common rarity.' } as never, meta)
+    drafts.saveProposal(done.id, { ...base, name: done.name } as never, meta)
+    drafts.approveDraft(done.id)
+
+    const open = smgs.filter((x) => drafts.getDraft(x.id)?.status === 'draft').map((x) => x.id)
+    const r = runs.startRun('approve', { kind: 'subtype', itemType: 'weapon', subtype: 'smg' })
+    assert.deepEqual(items(r).sort(), open.sort(), 'rows with no draft and the approved one are skipped at the start')
+    assert.ok([plain.id, leaky.id, wrongTier.id].every((id) => items(r).includes(id)) && !items(r).includes(done.id))
+    await finish()
+    const after = one<{ done: number; failed: number }>('SELECT done, failed FROM runs WHERE id = ?', r.id)!
+    assert.equal(after.done, open.length - 2)
+    assert.equal(after.failed, 2)
+    assert.equal(drafts.getDraft(plain.id)!.status, 'approved')
+    assert.equal(drafts.getDraft(leaky.id)!.status, 'draft', 'internal names: left for the operator')
+    assert.equal(drafts.getDraft(wrongTier.id)!.status, 'draft', 'a contradicted rarity: left for the operator')
+    assert.match(one<{ message: string }>('SELECT message FROM attention WHERE candidate_id = ?', leaky.id)!.message, /barrel3/)
+    assert.match(one<{ message: string }>('SELECT message FROM attention WHERE candidate_id = ?', wrongTier.id)!.message, /only at common/)
+    assert.ok(!one('SELECT 1 FROM queue WHERE candidate_id = ?', plain.id), 'approving queues nothing')
+    assert.equal(items(runs.startRun('approve', { kind: 'item', id: plain.id })).length, 0, 'already approved: skipped')
+    await finish()
+    for (const id of [...open.filter((id) => id !== leaky.id && id !== wrongTier.id), done.id]) drafts.unapproveDraft(id)
+  })
+
   test('Check for updates skips an unchanged page without calling the agent, and marks a changed one for recapture', async () => {
     await runs.stopAllRuns()
     const urls = runs.checkTargets()

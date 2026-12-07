@@ -178,7 +178,8 @@ The Library's Find pages / Run / Start from here (and From here on a row, and Fi
 
 - **Find** (`job: 'find'`) skips rows in `finds` (the blue count).
 - **Draft** (`job: 'draft'`, `draftItem`) fetches kept pages not fetched yet, then writes. It finds no pages and no longer follows links on captured pages (Find pages already offers those links as candidates), so only vetted pages feed a draft. Skips rows with a draft, rows with no kept pages, and approved drafts.
-- **Queue** (`job: 'queue'`) adds approved drafts not already queued at their revision. Approval stays per item.
+- **Approve** (`job: 'approve'`) approves each draft not approved yet, as the item page's Approve does (added 2026-12-07 at the operator's request). It skips rows with no draft, approved and exported drafts, and a draft waiting in the draft line or being written. A draft with a red box (internal game names, or a rarity its rarities contradict) is not approved: it is marked Needs attention with the reason, for the operator to check on the item page. Approving queues nothing.
+- **Queue** (`job: 'queue'`) adds approved drafts not already queued at their revision.
 
 **Redo** replaces Refetch: the phases do done rows again (Draft refetches every kept page), Check for updates refetches unchanged pages, and the toggle switches itself off once a run starts. Skipped rows are counted when the run starts, and the start and finish lines in the log say why they were skipped. `full` stays for the item page's Run and Catalogue's Write the long text.
 

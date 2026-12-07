@@ -11,7 +11,10 @@ import { draftInputsHash, getDraft } from './research/drafts.ts'
 import { gatherEvidence } from './research/evidence.ts'
 import { inputsHash } from './research/write.ts'
 import { fetchWithReport } from './routes/sources.ts'
-import { findWithReport, writeWithReport } from './routes/research.ts'
+import { draftInLine, findWithReport, writeWithReport } from './routes/research.ts'
+import { approveDraft } from './research/drafts.ts'
+import { clearAttention, setAttention } from './routes/sources.ts'
+import { internalNames, rarityClaims } from '../shared/prose-check.ts'
 import { findLinkedPages } from './research/find.ts'
 import { addToQueue } from './routes/migrate.ts'
 import { invalidate, log, setRun } from './work.ts'
@@ -34,8 +37,8 @@ import type { RunInfo } from '../shared/types.ts'
  * already done for that phase unless Redo is on. 'full' is the older one-step run (find when
  * there are no pages, fetch, write), still used by the item page and the long text.
  */
-export type Job = 'find' | 'draft' | 'queue' | 'full' | 'check'
-export const PHASES = new Set<Job>(['find', 'draft', 'queue'])
+export type Job = 'find' | 'draft' | 'approve' | 'queue' | 'full' | 'check'
+export const PHASES = new Set<Job>(['find', 'draft', 'approve', 'queue'])
 export type Scope =
   | { kind: 'all' }
   | { kind: 'type'; itemType: string }
@@ -161,14 +164,14 @@ export function itemsFor(scope: Scope, job: Job): { ids: string[]; label: string
   }
 }
 
-const JOB_NAME: Record<Job, string> = { find: 'Find pages', draft: 'Write drafts', queue: 'Add to queue', full: 'Full run', check: 'Check for updates' }
+const JOB_NAME: Record<Job, string> = { find: 'Find pages', draft: 'Write drafts', approve: 'Approve drafts', queue: 'Add to queue', full: 'Full run', check: 'Check for updates' }
 /** Every page a row has to write from: its own, then the library pages it gets. */
 function pageUrls(row: Row): string[] {
   return [...new Set([...activeUrls(row.id), ...libraryUrls(row)])]
 }
 
 /** Why a phase skipped rows, for the line at the end of a run. */
-const SKIP_REASON: Partial<Record<Job, string>> = { find: 'already found', draft: 'already drafted, approved or no pages of its own or from the library', queue: 'already queued or not approved' }
+const SKIP_REASON: Partial<Record<Job, string>> = { find: 'already found', draft: 'already drafted, approved or no pages of its own or from the library', approve: 'no draft, or already approved or exported', queue: 'already queued or not approved' }
 
 function queued(id: string): boolean {
   const d = getDraft(id)
@@ -185,6 +188,7 @@ export function phaseSkips(id: string, job: Job, redo: boolean): boolean {
     if (!row || pageUrls(row).length === 0) return true
     return !redo && !!d
   }
+  if (job === 'approve') return getDraft(id)?.status !== 'draft'
   if (job === 'queue') return getDraft(id)?.status !== 'approved' || queued(id)
   return false
 }
@@ -441,7 +445,37 @@ async function draftItem(r: RunRow, id: string): Promise<'done' | 'skipped' | 'f
   return written.ok && !failures ? 'done' : 'failed'
 }
 
-/** Add to queue: an approved draft not yet queued at this revision. Approving stays the operator's. */
+/**
+ * Approve drafts: a draft not yet approved, as the item page's Approve would. A draft whose prose
+ * shows a red box (internal game names, a rarity the rarities contradict) is left for the operator
+ * and marked Needs attention; so is one waiting to be written or being written now.
+ */
+function approveItem(id: string): 'done' | 'skipped' | 'failed' {
+  const d = getDraft(id)
+  const name = findRow(id)?.name ?? id
+  if (d?.status !== 'draft') return 'skipped'
+  if (draftInLine(id)) {
+    log({ level: 'note', action: 'approve', candidate_id: id, message: `${name} · not approved: its draft is being written. Approve it once it is done.` })
+    return 'skipped'
+  }
+  const leaked = internalNames(d.data)
+  const claims = rarityClaims(d.data)
+  if (leaked.length || claims.length) {
+    const why = [leaked.length ? `the prose names internal game parts (${[...new Set(leaked.flatMap((h) => h.names))].join(', ')})` : '', claims.length ? `the prose gives a rarity its rarities do not match (${claims.map((c) => `"${c.phrase}"`).join(', ')})` : ''].filter(Boolean).join(', and ')
+    const message = `${name} · left for you to approve: ${why}. Check the red box on the item page.`
+    setAttention(id, 'approve', message, null)
+    log({ level: 'warning', action: 'approve', candidate_id: id, message })
+    invalidate('candidate')
+    return 'failed'
+  }
+  const saved = approveDraft(id)
+  clearAttention(id, 'approve')
+  log({ level: 'success', action: 'approve', candidate_id: id, message: `${name} approved, revision ${saved.revision}. It is ready for the queue.` })
+  invalidate('draft', 'candidate', 'queue')
+  return 'done'
+}
+
+/** Add to queue: an approved draft not yet queued at this revision. */
 function queueItem(id: string): 'done' | 'skipped' {
   if (getDraft(id)?.status !== 'approved' || queued(id)) return 'skipped'
   const out = addToQueue(id)
@@ -575,6 +609,7 @@ async function drive(id: number): Promise<void> {
         outcome =
           r.job === 'find' ? await findItem(r, target)
           : r.job === 'draft' ? await draftItem(r, target)
+          : r.job === 'approve' ? approveItem(target)
           : r.job === 'queue' ? queueItem(target)
           : r.job === 'check' ? await checkUrl(r, target)
           : await fullItem(r, target)

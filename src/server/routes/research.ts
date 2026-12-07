@@ -96,8 +96,13 @@ export async function findWithReport(id: string): Promise<{ ok: boolean; stored:
  * names the drafts waiting.
  */
 let draftTail: Promise<unknown> = Promise.resolve()
-let draftWriting = false
+let draftWriting: string | null = null
 const draftsWaiting: { id: string; name: string }[] = []
+/** Whether a row's draft is waiting in the draft line or being written now. */
+export function draftInLine(id: string): boolean {
+  return draftWriting === id || draftsWaiting.some((d) => d.id === id)
+}
+
 /** Rows with a click waiting or being written, so a second click on the same row is not added twice. */
 const draftClicked = new Set<string>()
 
@@ -108,11 +113,11 @@ export function inDraftLine<T>(who: { id: string; name: string }, fn: () => Prom
   const turn = draftTail.then(async () => {
     draftsWaiting.splice(draftsWaiting.indexOf(entry), 1)
     setDraftsQueued(draftsWaiting.map((d) => d.name))
-    draftWriting = true
+    draftWriting = who.id
     try {
       return await fn()
     } finally {
-      draftWriting = false
+      draftWriting = null
     }
   })
   draftTail = turn.catch(() => {})
@@ -264,6 +269,7 @@ export function researchRoutes(router: Router): void {
   router.post('/api/candidates/:id/draft/approve', (ctx) => {
     const r = row(ctx.params.id!)
     const saved = approveDraft(r.id)
+    clearAttention(r.id, 'approve')
     log({ level: 'success', action: 'approve', candidate_id: r.id, message: `${r.name} approved, revision ${saved.revision}. It is ready for the queue.` })
     invalidate('draft', 'candidate', 'list', 'groups', 'queue')
     return saved

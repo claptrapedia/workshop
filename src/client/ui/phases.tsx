@@ -1,18 +1,22 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Box, Button, Tooltip } from '@mui/material'
-import { ListPlus, PenLine, Telescope } from 'lucide-react'
+import { CheckCheck, ListPlus, PenLine, Telescope } from 'lucide-react'
 import { C, MONO, SANS } from '../theme.ts'
 
 /**
- * The three phases, run over a scope (everything, a group, one row): Find pages, Write drafts,
- * Add to queue. Each skips what is already done for that phase unless Redo is on.
+ * The four phases, run over a scope (everything, a group, one row): Find pages, Write drafts,
+ * Approve drafts, Add to queue. Each skips what is already done for that phase unless Redo is on.
  */
 
-export type Phase = 'find' | 'draft' | 'queue'
+export type Phase = 'find' | 'draft' | 'approve' | 'queue'
+
+/** Phases Redo makes no difference to. */
+const NO_REDO = new Set<Phase>(['approve', 'queue'])
 
 const PHASES: { job: Phase; short: string; long: string; icon: ReactElement }[] = [
   { job: 'find', short: 'Find', long: 'Find pages', icon: <Telescope /> },
   { job: 'draft', short: 'Draft', long: 'Write drafts', icon: <PenLine /> },
+  { job: 'approve', short: 'Approve', long: 'Approve drafts', icon: <CheckCheck /> },
   { job: 'queue', short: 'Queue', long: 'Add to queue', icon: <ListPlus /> },
 ]
 
@@ -57,11 +61,23 @@ function helpFor(job: Phase, scope: string, redo: boolean): ReactElement {
         ]}
       />
     )
+  if (job === 'approve')
+    return (
+      <Help
+        title={`Approve drafts · ${scope}`}
+        lines={[
+          'Approves each draft that is not approved yet, as the Approve button on the item page does. Nothing is queued.',
+          skip('Skips rows with no draft, approved and exported drafts, and a draft being written now.'),
+          <Box component="span" sx={{ color: C.amber }}>Leaves a draft with a red box (internal game names, a rarity its rarities contradict) for you, marked needs attention.</Box>,
+          skip('Redo makes no difference here.'),
+        ]}
+      />
+    )
   return (
     <Help
       title={`Add to queue · ${scope}`}
       lines={[
-        'Adds each approved draft to the migration queue, ready for the Queue tab. Approving stays yours, item by item.',
+        'Adds each approved draft to the migration queue, ready for the Queue tab.',
         skip('Skips drafts that are not approved and ones already queued at this revision.'),
         skip('Redo makes no difference here.'),
       ]}
@@ -71,7 +87,7 @@ function helpFor(job: Phase, scope: string, redo: boolean): ReactElement {
 
 const tip = { tooltip: { sx: { maxWidth: 360, bgcolor: C.popover, border: `1px solid ${C.border}` } } }
 
-/** Compact Find | Draft | Queue for a group row or a row. */
+/** Compact Find | Draft | Approve | Queue for a group row or a row. */
 export function PhaseGroup({ scope, redo, onStart }: { scope: string; redo: boolean; onStart: (job: Phase) => void }) {
   return (
     <Box sx={{ display: 'inline-flex', flexShrink: 0, borderRadius: '3.6px', border: `1px solid ${redo ? `${REDO}66` : 'rgba(35,41,52,0.7)'}`, overflow: 'hidden' }}>
@@ -95,7 +111,7 @@ export function PhaseGroup({ scope, redo, onStart }: { scope: string; redo: bool
               lineHeight: 1.35,
               textTransform: 'uppercase',
               letterSpacing: '0.12em',
-              color: redo && p.job !== 'queue' ? REDO : C.mutedFg,
+              color: redo && !NO_REDO.has(p.job) ? REDO : C.mutedFg,
               cursor: 'pointer',
               transition: 'background-color .15s, color .15s',
               '&:hover': { color: C.primary, bgcolor: 'rgba(0,240,255,0.06)' },
@@ -103,7 +119,7 @@ export function PhaseGroup({ scope, redo, onStart }: { scope: string; redo: bool
             }}
           >
             {p.icon} {p.short}
-            {redo && p.job !== 'queue' ? ' ↻' : ''}
+            {redo && !NO_REDO.has(p.job) ? ' ↻' : ''}
           </Box>
         </Tooltip>
       ))}
@@ -111,15 +127,15 @@ export function PhaseGroup({ scope, redo, onStart }: { scope: string; redo: bool
   )
 }
 
-/** The same three for everything, as the page's own buttons. */
+/** The same four for everything, as the page's own buttons. */
 export function PhaseToolbar({ redo, onStart }: { redo: boolean; onStart: (job: Phase) => void }) {
   return (
     <>
       {PHASES.map((p) => (
         <Tooltip key={p.job} title={helpFor(p.job, 'everything', redo)} placement="bottom" enterDelay={350} slotProps={tip}>
-          <Button variant="outlined" startIcon={p.icon} onClick={() => onStart(p.job)} sx={redo && p.job !== 'queue' ? { borderColor: `${REDO}88`, color: REDO } : undefined}>
+          <Button variant="outlined" startIcon={p.icon} onClick={() => onStart(p.job)} sx={redo && !NO_REDO.has(p.job) ? { borderColor: `${REDO}88`, color: REDO } : undefined}>
             {p.long}
-            {redo && p.job !== 'queue' ? ' ↻' : ''}
+            {redo && !NO_REDO.has(p.job) ? ' ↻' : ''}
           </Button>
         </Tooltip>
       ))}
@@ -132,7 +148,7 @@ export function RedoHelp(): ReactElement {
     <Help
       title="Redo"
       lines={[
-        'Off: Find, Draft and Queue skip whatever is already done for that step, so a group carries on where it stopped.',
+        'Off: Find, Draft, Approve and Queue skip whatever is already done for that step, so a group carries on where it stopped.',
         'On: Find and Draft do the done rows again, and Check for updates fetches unchanged pages again.',
         'It switches itself off once a run starts.',
       ]}

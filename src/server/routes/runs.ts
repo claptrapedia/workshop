@@ -5,7 +5,7 @@ import { invalidate } from '../work.ts'
 export function runRoutes(router: Router): void {
   router.post('/api/runs/start', async (ctx) => {
     const body = (await ctx.body()) as { job?: Job; scope?: Scope; refetch?: boolean; redo?: boolean }
-    const job: Job = body.job && ['find', 'draft', 'queue', 'check'].includes(body.job) ? body.job : 'full'
+    const job: Job = body.job && ['find', 'draft', 'approve', 'queue', 'check'].includes(body.job) ? body.job : 'full'
     try {
       const r = startRun(job, body.scope ?? { kind: 'all' }, body.refetch === true || body.redo === true)
       invalidate('runs')
