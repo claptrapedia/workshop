@@ -94,7 +94,7 @@ RULES
 - rarities: each tier the item can spawn as. A unique is one row.
 - elements: each element it can roll, with the x1 to x4 tech rating spread when the evidence has it (a fixed x4 is 4 and 4). Never a "none" element. Null multipliers on a shield.
 - projectile_min and projectile_max: the xN beside damage on a weapon card, both null when the card shows no xN and on any item that is not a weapon.
-- roll: the item card image reading above when there is one: copy its numbers exactly. Otherwise the one card a page shows, at its level. When a page lists several example cards (the wiki talk page often does), choose one complete card, preferring the highest level, and copy its numbers exactly; record the card's model or level in "conflicts" so the operator can see which one. A weapon fills level, damage, accuracy, fire_rate, magazine; a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles is the xN printed beside damage, null when the card prints none. multiplier is the xN printed on the card's element icon (x4 is 4), null when the card has no element. Fill both whenever the card prints them, even when the item's spread is fixed; this overrides the column comment. Null roll for a class mod or an artifact, or when no page shows a card.
+- roll: the item card image reading above when there is one: copy its numbers exactly. Otherwise the one card a page shows, at its level. When a page lists several example cards (the wiki talk page often does), choose one complete card, preferring the highest level, and copy its numbers exactly; record the card's model or level in "conflicts" so the operator can see which one. A weapon fills level, damage, accuracy, fire_rate, magazine (null on an Eridian weapon, which recharges and has no magazine); a shield fills level, capacity, recharge_rate (and damage only when the shield itself deals damage); a grenade mod fills level and damage. recharge_delay is null on a Borderlands 1 shield. element_id is the element on that card. projectiles is the xN printed beside damage, null when the card prints none. multiplier is the xN printed on the card's element icon (x4 is 4), null when the card has no element. Fill both whenever the card prints them, even when the item's spread is fixed; this overrides the column comment. Null roll for a class mod or an artifact, or when no page shows a card.
 - stat_ranges: the part spread for accuracy, fire-rate and magazine on a weapon, recharge-delay on a shield. Never damage, capacity or recharge-rate.
 - skills: a class mod's bonus points to tree skills of its character (skill ids from the list). A card line that is not a skill point goes in abilities, in card order.
 - flavours: the quote printed on the card, kind red (the red text, at most one) or white. The quote exactly as printed. self is true when the effect applies to the wielder.
@@ -180,8 +180,9 @@ export function cleanItemFacts(raw: Record<string, unknown>, row: Row, v: Vocab)
       conflicts.push(`The card's recharge delay ${roll.recharge_delay} was left null: a Borderlands 1 shield card has no delay.`)
       roll.recharge_delay = null
     }
-    if (roll && typeId === 'weapon' && (roll.damage === null || roll.accuracy === null || roll.fire_rate === null || roll.magazine === null)) {
-      conflicts.push('The card is missing damage, accuracy, fire rate or magazine, so no roll was kept.')
+    // An Eridian weapon recharges: its card has no magazine.
+    if (roll && typeId === 'weapon' && (roll.damage === null || roll.accuracy === null || roll.fire_rate === null)) {
+      conflicts.push('The card is missing damage, accuracy or fire rate, so no roll was kept.')
       roll = null
     }
     if (roll && typeId === 'shield' && (roll.capacity === null || roll.recharge_rate === null)) {
@@ -396,6 +397,15 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
       const differs = f.roll && (Object.keys(fromCard) as (keyof typeof fromCard)[]).filter((k) => fromCard[k] !== null && f.roll![k] !== null && fromCard[k] !== f.roll![k])
       if (differs?.length) cardNotes.push(`The page text gives a different ${differs.join(', ')} from the item card; the card wins.`)
       cardNotes.push(`The roll is read from the item card image on ${card.url} (level ${fromCard.level}).`)
+      // The numbers come from the card, but its element must be one of the item's elements: an
+      // icon read as shock on an explosive gun is a misread, and the catalogue refuses it.
+      const own = new Set(f.elements.map((e) => e.element_id))
+      if (fromCard.element_id && !own.has(fromCard.element_id)) {
+        const agent = f.roll?.element_id && own.has(f.roll.element_id) ? f.roll.element_id : own.size === 1 ? [...own][0]! : null
+        cardNotes.push(`The card image reads ${fromCard.element_id}, which is not one of the item's elements, so the card's element is ${agent ?? 'left empty'}.`)
+        fromCard.element_id = agent
+        if (!agent) fromCard.multiplier = null
+      }
       f.roll = fromCard
     }
   }

@@ -81,7 +81,7 @@ The store lives in `.data/store` (git-ignored). The tests use the capture zip at
 
 These tables come from the same item draft; the facts call returns them and `src/server/sql/plan.ts` writes them.
 
-- **Rolls** (`item_rolls`): the one card a page shows. A weapon needs level, damage, accuracy, fire rate and magazine; a shield capacity and recharge rate; a grenade mod damage, or the roll is dropped with a note. `projectiles` and `multiplier` are written only when the card picked a value inside a spread. A Borderlands 1 shield's recharge delay is always null. Class mods and artifacts have no roll.
+- **Rolls** (`item_rolls`): the one card a page shows. A weapon needs level, damage, accuracy and fire rate, and magazine when the card prints one (an Eridian weapon recharges and has none); a shield capacity and recharge rate; a grenade mod damage, or the roll is dropped with a note. `projectiles` and `multiplier` are written only when the card picked a value inside a spread. A Borderlands 1 shield's recharge delay is always null. Class mods and artifacts have no roll.
 - **Stat ranges** (`item_stat_ranges`): accuracy, fire rate and magazine on a weapon. Never damage, capacity or recharge rate.
 - **Where the card comes from**: the wiki keeps Borderlands 1 example cards on the article's Talk page. Find pages checks the Talk page of each stored wiki article through the API and adds it when it holds card tables. Live, Hellfire came back with a level 22 card (damage 66, accuracy 78.7, fire rate 6.9, magazine 36). The agent took the first row, not the highest level it was asked for, and says which card under conflicts.
 - **Card text** (chunk 8): `item_skills` with the character, `item_abilities` in card order, one red `item_flavours` row with the quote as printed, `prefixes`, `aliases` (the extract name after a rename), `item_tags` only for a word that is not a keyword, and `keywords` only for a new word with exactly one target. A published keyword is never pointed at a second target.
@@ -307,3 +307,12 @@ A part row (shotgun sight 1, the Eridian body 1) is shared by every item of its 
 `sql/shared-parts.ts` settles each shared part before the batch is checked: each column takes the value most drafts give (blanks not counted; on a tie a summary takes the shortest, since a shared part wants the general wording), and a part's stat lines are settled as one list, the one most drafts give, so lines from different pages are never mixed. Entries are taken in id order. The batch notes say how many parts were settled. The per-row preview on the Queue screen still shows each draft's own description of its parts; the batch file writes the settled one.
 
 Checked on a scratch copy with the 149 queued weapons: 72 shared parts settled, 0 problems, 14,167 statements (149 items and card images, 273 drops, 2,162 parts, 6,112 stat lines). Held back as agreed: Lance Chest, Badass Desperado, Destroyer Chest, Crimson Lance, Rakk-Trap Hive, Hidden Basement.
+
+## Card rules checked before Test (2026-12-07)
+
+The weapons test failed on `item_rolls_type_check`: the 11 Eridian weapons' cards have no magazine, because Eridian guns recharge. The catalogue rule now leaves magazine optional on a weapon card (still above 0 when given); `_STRUC_tables`, `_STRUC_comments` and `schema.sql` were changed in the database repo, and the operator resets the migrations.
+
+- `rollProblems` (`migrate/pipeline.ts`) checks every card in a batch against the catalogue's card rules (which numbers each type fills and leaves empty, the lowest values, projectiles, the multiplier) and that a new item's card element is one of its elements (`item_rolls_element_fkey`). A card that breaks one is a "before export" problem, not a failed test.
+- That check found two more: Kyros' Power's card read as shock and Firebomb's as explosive, while both pages (and the agent, in its notes) gave explosive and incendiary. The card image reader had misread the element icon. Both drafts were corrected and need approving again.
+- Write draft now keeps a card's numbers but not an element the item does not have: the agent's element wins, or the item's only element, or none.
+- On a scratch copy with the 149 weapons, the app's own Test migration passed on 5433 with the changed structure files.

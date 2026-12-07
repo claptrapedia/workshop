@@ -86,7 +86,7 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
   // A part every item of a type shares is described by each item's pages: one version is written.
   const settled = settleSharedParts(plans)
   const ops = plans.flatMap((p) => p.ops)
-  const problems = [...sameIds(entries), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
+  const problems = [...sameIds(entries), ...rollProblems(ops), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {
     entries: entries.map((e) => ({ candidateId: e.candidateId, revision: e.revision, name: e.name, id: e.data.id })),
     plans,
@@ -98,6 +98,38 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
     alreadyApplied: entries.length > 0 && ops.length === 0,
     selectionHash: sha(JSON.stringify(entries.map((e) => [e.candidateId, e.revision, e.data]))),
   }
+}
+
+const blank = (v: unknown) => v === null || v === undefined
+
+/**
+ * The card rules catalogue.item_rolls checks (item_rolls_type_check and item_rolls_value_check),
+ * so a card that breaks one is a problem before Test rather than a failed test.
+ */
+export function rollProblems(ops: RowOp[]): string[] {
+  const out: string[] = []
+  for (const o of ops) {
+    if (o.table !== 'item_rolls' || o.kind === 'delete') continue
+    const v = o.values
+    const need = (cols: string[]) => cols.filter((c) => blank(v[c]))
+    const must = (cols: string[]) => cols.filter((c) => !blank(v[c]))
+    const t = String(v.item_type_id)
+    const missing = t === 'weapon' ? need(['damage', 'accuracy', 'fire_rate']) : t === 'shield' ? need(['capacity', 'recharge_rate']) : t === 'grenade-mod' ? need(['damage']) : []
+    const extra = t === 'weapon' ? must(['capacity', 'recharge_rate', 'recharge_delay']) : t === 'shield' ? must(['accuracy', 'fire_rate', 'magazine', 'projectiles', 'multiplier']) : t === 'grenade-mod' ? must(['accuracy', 'fire_rate', 'magazine', 'capacity', 'recharge_rate', 'recharge_delay', 'projectiles', 'multiplier']) : []
+    const low = [['level', 0, false], ['damage', 0, false], ['accuracy', 0, true], ['fire_rate', 0, false], ['magazine', 0, false], ['capacity', 0, false], ['recharge_rate', 0, false], ['recharge_delay', 0, true]]
+      .filter(([c, min, orEqual]) => !blank(v[c as string]) && (orEqual ? Number(v[c as string]) < (min as number) : Number(v[c as string]) <= (min as number)))
+      .map(([c]) => c as string)
+    if (!['weapon', 'shield', 'grenade-mod'].includes(t)) out.push(`${v.item_id}: a ${t} has no card row.`)
+    if (missing.length) out.push(`${v.item_id}: its ${t} card has no ${missing.join(', ').replace(/_/g, ' ')}. Fix the card on the item page, or clear it.`)
+    if (extra.length) out.push(`${v.item_id}: its ${t} card fills ${extra.join(', ').replace(/_/g, ' ')}, which a ${t} card leaves empty.`)
+    if (low.length) out.push(`${v.item_id}: its card has ${low.map((c) => `${c.replace(/_/g, ' ')} ${v[c]}`).join(', ')}, which is too low.`)
+    if (!blank(v.projectiles) && Number(v.projectiles) < 1) out.push(`${v.item_id}: its card has projectiles ${v.projectiles}, below 1.`)
+    if (!blank(v.multiplier) && (blank(v.element_id) || Number(v.multiplier) < 1 || Number(v.multiplier) > 4)) out.push(`${v.item_id}: its card has an element multiplier ${v.multiplier} ${blank(v.element_id) ? 'but no element' : 'outside 1 to 4'}.`)
+    // The card's element must be one of the item's elements (item_rolls_element_fkey). Checked when the item is new in this batch.
+    const newItem = ops.some((x) => x.table === 'items' && x.kind === 'insert' && x.values.id === v.item_id)
+    if (!blank(v.element_id) && newItem && !ops.some((x) => x.table === 'item_elements' && x.kind !== 'delete' && x.values.item_id === v.item_id && x.values.element_id === v.element_id)) out.push(`${v.item_id}: its card shows ${v.element_id}, which is not one of its elements.`)
+  }
+  return out
 }
 
 const TABLE_OF: Record<string, string> = { item: 'items', enemy: 'enemies', location: 'locations', mission: 'missions' }
