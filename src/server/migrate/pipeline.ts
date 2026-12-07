@@ -8,6 +8,7 @@ import { findRows } from '../library.ts'
 import { getDraft, markExported } from '../research/drafts.ts'
 import { checkAgainstSchema, conflictingEdits, missingReferences, planDraft, type Plan, type RowOp } from '../sql/plan.ts'
 import { renderFile, renderUp } from '../sql/emit.ts'
+import { settleSharedParts } from '../sql/shared-parts.ts'
 import { sh, startTestDb, stopTestDb, testPsql, DockerProblem } from './docker.ts'
 import { publishImages, type SiteImage } from './site-images.ts'
 import type { Draft } from '../../shared/draft.ts'
@@ -82,6 +83,8 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
     plans.push(await planDraft(e.data, { image: e.image, candidateName: e.name }))
   }
   onProgress?.(plans.length, entries.length, 'the references')
+  // A part every item of a type shares is described by each item's pages: one version is written.
+  const settled = settleSharedParts(plans)
   const ops = plans.flatMap((p) => p.ops)
   const problems = [...sameIds(entries), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {
@@ -91,7 +94,7 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
     up: renderUp(ops),
     slug: fileSlug(entries),
     problems,
-    notes: plans.flatMap((p) => p.notes.map((n) => `${p.entry}: ${n}`)),
+    notes: [...(settled ? [`${settled} shared part${settled === 1 ? ' was' : 's were'} described differently by different drafts. Each is written once: the value most drafts give, and for a summary the shortest of the most common.`] : []), ...plans.flatMap((p) => p.notes.map((n) => `${p.entry}: ${n}`))],
     alreadyApplied: entries.length > 0 && ops.length === 0,
     selectionHash: sha(JSON.stringify(entries.map((e) => [e.candidateId, e.revision, e.data]))),
   }
