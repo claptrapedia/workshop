@@ -1,5 +1,6 @@
 import { all } from '../store/db.ts'
 import { workingRows } from '../library.ts'
+import { namesFor } from './ref-aliases.ts'
 import { query } from '../catalogue/db.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
@@ -24,6 +25,19 @@ export const resolveDeps = {
     )
     return rows[0]?.id ?? null
   },
+}
+
+/**
+ * Every id a name stands for. Usually one; an alias can name two (Moe & Marley). A name that
+ * matches nothing gives no ids, and the caller holds the link back with a note.
+ */
+export async function resolveRefs(kind: RefKind, name: string, dlc: string | null = null): Promise<string[]> {
+  const ids: string[] = []
+  for (const n of namesFor(kind, name)) {
+    const hit = await resolveRef(kind, n, dlc)
+    if (hit.id && !ids.includes(hit.id)) ids.push(hit.id)
+  }
+  return ids
 }
 
 export async function resolveRef(kind: RefKind, name: string, dlc: string | null = null): Promise<{ id: string | null; candidateId: string | null }> {

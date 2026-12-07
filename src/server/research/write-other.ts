@@ -57,7 +57,7 @@ ${kind === 'enemy' ? `families: ${v.families.map((f) => `${f.id} (${f.name})`).j
 
 ${published ? `THE CURRENT PUBLISHED ROW\n${JSON.stringify(published)}\n` : 'There is no published row yet.\n'}
 GAME EXTRACT RECORDS
-${evidence.extract}
+${evidence.extract || (row.origin === 'manual' ? 'None: the operator added this row by hand because the extract has no record of it. Take every fact, the DLC included, from the captured pages.' : '(none)')}
 
 CAPTURED PAGES
 ${capturesText(evidence)}

@@ -132,6 +132,8 @@ const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
  * a different pack, the extract wins and the disagreement is listed for the operator.
  */
 export function originDlc(row: Pick<Row, 'origin'>, proposed: string | null, conflicts: string[]): string | null {
+  // A row added by hand has no extract to say otherwise: the pages decide.
+  if (row.origin === 'manual') return proposed
   const fromExtract = ORIGINS[row.origin ?? '']?.dlcId ?? null
   if (proposed !== fromExtract) {
     conflicts.push(`A page suggests ${proposed ? `DLC ${proposed}` : 'the base game'}, but the extract places this in ${fromExtract ? `DLC ${fromExtract}` : 'the base game'}. The extract wins until you accept the page.`)

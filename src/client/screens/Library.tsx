@@ -14,6 +14,7 @@ import { STATUS_FILTERS, originLabel } from '../../shared/vocab.ts'
 import type { GroupNode, ListRow } from '../../shared/types.ts'
 import { anyOpen, collapseStep } from '../ui/tree-collapse.ts'
 import { PlaceLibraryButton, useLibrary, type LibraryPage } from '../ui/library-pages.tsx'
+import { AddRowButton } from '../ui/add-row.tsx'
 
 function useRows(q: string, status: string | null) {
   const params = new URLSearchParams()
@@ -370,6 +371,7 @@ export default function Library() {
         actions={
           <>
             <PlaceLibraryButton scope={{ kind: 'game', value: 'borderlands' }} label="Everything" pages={library} />
+            <AddRowButton />
             <PhaseToolbar redo={redo} onStart={(job) => start(job, { kind: 'all' })} />
             <Tooltip title="Checks every saved page for a change (a new wiki revision, a changed LootLemon page) and fetches the changed ones. With Redo on, it fetches unchanged pages again too." placement="bottom" enterDelay={350}>
               <Button variant="outlined" startIcon={<RefreshCw />} onClick={() => start('check', { kind: 'all' })}>Check for updates</Button>

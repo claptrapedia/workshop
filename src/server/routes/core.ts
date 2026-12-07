@@ -35,6 +35,7 @@ import {
   resetStore,
 } from '../store/snapshot.ts'
 import { barState, invalidate, log, readActivity, task } from '../work.ts'
+import { ManualRowRefused, addManualRow, type ManualKind } from '../manual-rows.ts'
 import type { AppState, ExtractInfo } from '../../shared/types.ts'
 
 function requireReady(): void {
@@ -153,6 +154,21 @@ export function coreRoutes(router: Router): void {
   router.get('/api/candidates/:id/raw', (ctx) => {
     requireReady()
     return rawRecords(ctx.params.id!)
+  })
+
+  // Add a row by hand: an enemy, location or mission the pages name but the extract does not have.
+  router.post('/api/candidates/manual', async (ctx) => {
+    requireReady()
+    const { kind, name } = (await ctx.body()) as { kind?: string; name?: string }
+    try {
+      const row = addManualRow(String(kind) as ManualKind, String(name ?? ''))
+      log({ level: 'success', action: 'add', candidate_id: row.id, message: `${row.name} added to the Library by hand, as ${kind === 'enemy' ? 'an enemy' : `a ${kind}`}. Find pages and Write draft work from its name and pages.` })
+      invalidate('groups', 'list', 'state')
+      return row
+    } catch (error) {
+      if (error instanceof ManualRowRefused) throw new HttpError(409, error.message, undefined, false)
+      throw error
+    }
   })
 
   router.post('/api/candidates/:id/delete', async (ctx) => {

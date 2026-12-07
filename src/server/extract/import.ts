@@ -1,3 +1,4 @@
+import { restoreManualRows } from '../manual-rows.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -150,6 +151,8 @@ export function indexExtract(root: string): ImportSummary {
       }
     }
   })
+  // Rows added by hand are not in the extract: put them back.
+  restoreManualRows()
   const working = candidates.length - result.removals.size
   return { candidates: candidates.length, removedAutomatically: result.removals.size, working, counts: result.counts }
 }

@@ -1,6 +1,6 @@
 import { linkOps, planDeps, rowOp, type ItemContext, type Plan, type Ref, type RowOp } from './plan.ts'
 import { siteImagePath } from '../images.ts'
-import { resolveRef } from './resolve.ts'
+import { resolveRefs } from './resolve.ts'
 import { GAME_ID } from '../../shared/vocab.ts'
 import type { Draft } from '../../shared/draft.ts'
 
@@ -37,16 +37,21 @@ export async function planOther(draft: Draft, _maxChunk = 99, ctx: ItemContext |
     if (draft.dlc_id) refs.push({ table: 'dlcs', where: { id: draft.dlc_id, game_id: game }, label: `dlc ${draft.dlc_id}` })
     if (draft.kind === 'mission') {
       const have = await planDeps.rows('mission_enemies', { mission_id: draft.id, game_id: game })
+      const linked = new Set<string>()
       for (const e of draft.enemies) {
-        const enemyId = e.id ?? (await resolveRef('enemy', e.name, draft.dlc_id ?? null)).id
-        if (!enemyId) {
+        const enemyIds = e.id ? [e.id] : await resolveRefs('enemy', e.name, draft.dlc_id ?? null)
+        if (!enemyIds.length) {
           notes.push(`${e.name} is not an enemy row yet, so no mission_enemies row was written for it.`)
           continue
         }
-        if (have.some((h) => h.enemy_id === enemyId)) continue
-        const link = rowOp('mission_enemies', `${draft.id} · mission_enemies`, { mission_id: draft.id, game_id: game, enemy_id: enemyId }, null, new Set())
-        if (link) ops.push(link)
-        refs.push({ table: 'enemies', where: { id: enemyId, game_id: game }, label: `enemy ${enemyId}` })
+        for (const enemyId of enemyIds) {
+          if (linked.has(enemyId)) continue
+          linked.add(enemyId)
+          if (have.some((h) => h.enemy_id === enemyId)) continue
+          const link = rowOp('mission_enemies', `${draft.id} · mission_enemies`, { mission_id: draft.id, game_id: game, enemy_id: enemyId }, null, new Set())
+          if (link) ops.push(link)
+          refs.push({ table: 'enemies', where: { id: enemyId, game_id: game }, label: `enemy ${enemyId}` })
+        }
       }
     }
     return { entry: draft.id, ops, refs, notes }

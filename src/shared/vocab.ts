@@ -106,6 +106,7 @@ export const ORIGINS: Record<string, { label: string; dlcId: string | null }> = 
 }
 
 export function originLabel(hint: string | null | undefined): string {
+  if (hint === 'manual') return 'Added by hand'
   return ORIGINS[hint ?? '']?.label ?? hint ?? 'Base game'
 }
 

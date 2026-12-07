@@ -223,14 +223,15 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
   if (on('drops')) {
     const wanted: Record<string, Value>[] = []
     const none = { enemy_id: null, location_id: null, mission_id: null, pool_id: null }
-    const { resolveRef } = await import('./resolve.ts')
+    const { resolveRefs } = await import('./resolve.ts')
     const unresolved: { name: string }[] = []
     const kinds: [('enemy' | 'location' | 'mission'), { id: string | null; name: string }[], string][] = [['enemy', draft.drops.enemies, 'enemy_id'], ['location', draft.drops.locations, 'location_id'], ['mission', draft.drops.missions, 'mission_id']]
     for (const [kind, list, column] of kinds) {
       for (const ref of list) {
-        const refId = ref.id ?? (await resolveRef(kind, ref.name, draft.dlc_id ?? null)).id
-        if (refId) wanted.push({ ...base, ...none, [column]: refId })
-        else unresolved.push(ref)
+        const refIds = ref.id ? [ref.id] : await resolveRefs(kind, ref.name, draft.dlc_id ?? null)
+        // Two names for one row (Crawmerax and Crawmerax the Invincible) are one drop.
+        for (const refId of refIds) if (!wanted.some((w) => w[column] === refId)) wanted.push({ ...base, ...none, [column]: refId })
+        if (!refIds.length) unresolved.push(ref)
       }
     }
     for (const p of draft.drops.pools) wanted.push({ ...base, ...none, pool_id: p })
