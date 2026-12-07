@@ -4,10 +4,10 @@ import { all, now, one, run } from '../store/db.ts'
 import { env } from '../config.ts'
 import { checkout } from '../catalogue/schema.ts'
 import { catalogueUp } from '../catalogue/db.ts'
-import { findRow } from '../library.ts'
+import { findRow, findRows } from '../library.ts'
 import { getDraft } from '../research/drafts.ts'
 import { imagesDetail, imagesSummary } from '../migrate/site-images.ts'
-import { applyLocally, buildBatch, exportMigration, exportState, exportsList, history, latestTest, previewEntry, testMigration } from '../migrate/pipeline.ts'
+import { applyLocally, exportMigration, exportState, exportsList, history, latestTest, previewEntry, selectedEntries, sharedBatch, sharedBatchRunning, testMigration } from '../migrate/pipeline.ts'
 import { CONTAINER, IMAGE } from '../migrate/docker.ts'
 import { invalidate, log, task } from '../work.ts'
 
@@ -40,20 +40,15 @@ export function migrateRoutes(router: Router): void {
     }
   })
 
-  router.get('/api/queue', async () => {
+  // The list is quick: no SQL is worked out for it. A row's SQL comes from /api/queue/preview when it is
+  // opened, and the batch check (statements, problems, export state) from /api/queue/batch.
+  router.get('/api/queue', () => {
     const rows = all<{ candidate_id: string; revision: number; selected: number; added_at: string }>('SELECT * FROM queue ORDER BY added_at')
-    const entries = []
-    for (const r of rows) {
-      const row = findRow(r.candidate_id)
+    const byId = findRows(rows.map((r) => r.candidate_id))
+    const entries = rows.map((r) => {
+      const row = byId.get(r.candidate_id)
       const draft = getDraft(r.candidate_id)
-      let preview: { sql: string; statements: number; notes: string[] } | null = null
-      let error: string | null = null
-      try {
-        preview = await previewEntry(r.candidate_id)
-      } catch (e) {
-        error = (e as Error).message
-      }
-      entries.push({
+      return {
         candidateId: r.candidate_id,
         name: row?.name ?? r.candidate_id,
         id: draft?.approvedData?.id ?? null,
@@ -63,20 +58,37 @@ export function migrateRoutes(router: Router): void {
         revision: r.revision,
         selected: r.selected === 1,
         stale: !!draft && draft.revision !== r.revision,
-        preview,
-        error,
-      })
-    }
-    let state = null
-    let batch = null
+      }
+    })
+    return { entries, exports: exportsList() }
+  })
+
+  router.get('/api/queue/preview', async (ctx) => {
+    const id = ctx.query.get('id') ?? ''
     try {
-      state = await exportState()
-      const b = await buildBatch()
-      batch = { statements: b.ops.length, problems: b.problems, notes: b.notes, slug: b.slug, alreadyApplied: b.alreadyApplied }
+      return { preview: await previewEntry(id), error: null }
     } catch (e) {
-      state = { ready: false, reason: (e as Error).message, test: latestTest(), destination: checkout().migrations, existing: null }
+      return { preview: null, error: (e as Error).message }
     }
-    return { entries, state, batch, exports: exportsList() }
+  })
+
+  // The batch check plans every selected entry, so it goes on the bar with its progress. A second
+  // request while it is being worked out shares it.
+  router.get('/api/queue/batch', async () => {
+    try {
+      const b = sharedBatchRunning()
+        ? await sharedBatch()
+        : await task('Checking the queue', (bar) =>
+            sharedBatch((done, total, name) => {
+              bar.label(done < total ? `Checking the queue: working out the SQL for ${name} (${done + 1} of ${total})` : 'Checking the queue: the references and the export state')
+              bar.progress(total ? done / total : null)
+            }),
+          )
+      const state = await exportState(b)
+      return { state, batch: { statements: b.ops.length, problems: b.problems, notes: b.notes, slug: b.slug, alreadyApplied: b.alreadyApplied } }
+    } catch (e) {
+      return { state: { ready: false, reason: (e as Error).message, test: latestTest(), destination: checkout().migrations, existing: null }, batch: null }
+    }
   })
 
   router.post('/api/queue/add', async (ctx) => {
@@ -121,7 +133,7 @@ export function migrateRoutes(router: Router): void {
           detail: result.output,
         })
         if (!result.ok) {
-          for (const e of (await buildBatch()).entries) {
+          for (const e of selectedEntries()) {
             run(`INSERT INTO attention (candidate_id, step, message, detail, at) VALUES (?, 'migration', ?, ?, ?) ON CONFLICT(candidate_id) DO UPDATE SET step = excluded.step, message = excluded.message, detail = excluded.detail, at = excluded.at`, e.candidateId, `${e.name} · the migration test failed.`, result.output, now())
           }
         } else {

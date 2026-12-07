@@ -24,13 +24,38 @@ async function handle<T>(res: Response): Promise<T> {
   return data as T
 }
 
+/*
+ * The requests this page is waiting on, so the work bar can show the browser's side too: a page
+ * still loading is something happening, even when the server's own bar is idle.
+ */
+let inFlight = 0
+const watchers = new Set<() => void>()
+export const requests = {
+  count: () => inFlight,
+  subscribe(fn: () => void) {
+    watchers.add(fn)
+    return () => void watchers.delete(fn)
+  },
+}
+
+async function tracked<T>(go: () => Promise<Response>): Promise<T> {
+  inFlight++
+  watchers.forEach((w) => w())
+  try {
+    return await handle<T>(await go())
+  } finally {
+    inFlight--
+    watchers.forEach((w) => w())
+  }
+}
+
 export async function get<T>(url: string): Promise<T> {
-  return handle<T>(await fetch(url))
+  return tracked<T>(() => fetch(url))
 }
 
 export async function post<T>(url: string, body?: unknown): Promise<T> {
-  return handle<T>(
-    await fetch(url, {
+  return tracked<T>(() =>
+    fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -39,7 +64,7 @@ export async function post<T>(url: string, body?: unknown): Promise<T> {
 }
 
 export async function upload<T>(url: string, file: File): Promise<T> {
-  return handle<T>(await fetch(url, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))
+  return tracked<T>(() => fetch(url, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))
 }
 
 /** Query keys the server can invalidate over the event stream. */

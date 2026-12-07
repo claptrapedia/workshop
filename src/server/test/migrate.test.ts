@@ -69,6 +69,33 @@ after(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
+describe('the Queue screen loads in parts', () => {
+  test('requests that arrive while the batch is being checked share one check, and a row previews only its own SQL', async () => {
+    let planned = 0
+    const real = plan.planDeps.rows
+    plan.planDeps.rows = async (table, where) => {
+      planned++
+      return real(table, where)
+    }
+    const steps: string[] = []
+    const first = pipe.sharedBatch((done, total, name) => steps.push(`${done}/${total} ${name}`))
+    assert.equal(pipe.sharedBatchRunning(), true)
+    const second = pipe.sharedBatch()
+    assert.equal(first, second, 'the second request waits on the first check')
+    const once = planned
+    const b = await first
+    assert.equal(b.entries.length, 1)
+    assert.deepEqual(steps, ['0/1 HellFire', '1/1 the references'], 'the bar is told each entry and then the references')
+    assert.equal(pipe.sharedBatchRunning(), false, 'a later request checks again')
+    assert.ok(planned >= once)
+    const preview = await pipe.previewEntry(hellfire)
+    assert.ok(preview.statements > 0)
+    assert.equal(preview.sql, (await pipe.buildBatch()).up, 'one row in the queue: its preview is the batch')
+    assert.deepEqual(await pipe.exportState(b), await pipe.exportState(), 'the export state from the shared check is the same')
+    plan.planDeps.rows = real
+  })
+})
+
 describe('build, test and export one migration', { skip: !docker || !port5433Free ? 'needs Docker, the claptrapedia-postgres:17.2 image and a free port 5433' : false }, () => {
   test('Export is off until the exact file has been tested', async () => {
     const state = await pipe.exportState()

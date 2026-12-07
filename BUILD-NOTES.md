@@ -269,3 +269,13 @@ The rarity check runs on the facts, before the prose step, so the prose agent wr
 ## Write draft waits its turn (2026-12-04)
 
 Drafts are written one at a time, in a line in `routes/research.ts` (`inDraftLine`). The Write draft button on an item returns at once: click Bandit Raider, then Badass Bruiser, and Bandit Raider carries on while Badass Bruiser waits, then is written. Runs and the rewrite after a page's facts change wait in the same line. The bar shows "N drafts queued" beside running, with the names in order on hover, and the log says when a click had to wait. Clicking Write draft again on a row already waiting or being written does not add it twice. A failed draft does not hold up the ones behind it. An agent or catalogue that is down goes to the log, since the click has already returned.
+
+## A big queue stays quick; the bar shows the page loading (2026-12-07)
+
+Adding 200 enemies to the queue froze the app. Each load of the Queue screen planned every entry's SQL three times (each row's preview, the export state and the batch), every row's preview read the whole queue again, and `findRow` loaded every Library row once per entry. Each of the 200 queue steps also told open pages to reload, so the server had a pile of those loads to work through after the run had finished.
+
+- `/api/queue` is the list only (0.05s for 200 entries, down from several seconds). A row's SQL comes from `/api/queue/preview?id=` when the row is opened, and plans that one entry. The batch check (statements, problems, export state) is `/api/queue/batch`: it plans the batch once, goes on the work bar with its progress ("Checking the queue: working out the SQL for Bandit (12 of 200)"), and a request that arrives while it is being worked out for the same queue shares it (`sharedBatch`). Measured on a scratch copy: 200 enemies, 400 statements, three requests at once, about half a second.
+- `findRows` loads the Library rows once for many ids. The queue list and `selectedEntries` use it.
+- `invalidate` gathers keys and sends them at most twice a second, so a run of any size asks pages to reload a handful of times.
+- The work bar shows the browser's side too: when the server has nothing on the bar but the page has been waiting on it for more than 300ms, the bar reads "Loading the page: waiting on the server (N requests)" with the moving bar; while a server job is on the bar, a "page loading · N" chip shows beside it.
+- Testing a migration reports the planning on the bar the same way.

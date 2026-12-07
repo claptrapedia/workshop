@@ -139,6 +139,28 @@ export function readActivity(limit = 0): ActivityLine[] {
   return out
 }
 
+/*
+ * Tells open pages to reload some of their data. A run touches a row every few milliseconds, so the
+ * keys are gathered and sent at most twice a second: a 200-row run asks each page to reload a
+ * handful of times, not 200, and the server never has a pile of reloads to work through.
+ */
+const pendingKeys = new Set<string>()
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+export const INVALIDATE_EVERY_MS = 500
+
 export function invalidate(...keys: string[]): void {
+  for (const k of keys) pendingKeys.add(k)
+  if (flushTimer) return
+  flushTimer = setTimeout(flushInvalidations, INVALIDATE_EVERY_MS)
+  flushTimer.unref?.()
+}
+
+/** Sends the gathered keys now. */
+export function flushInvalidations(): void {
+  if (flushTimer) clearTimeout(flushTimer)
+  flushTimer = null
+  if (!pendingKeys.size) return
+  const keys = [...pendingKeys]
+  pendingKeys.clear()
   bus.emit('event', { type: 'invalidate', keys })
 }

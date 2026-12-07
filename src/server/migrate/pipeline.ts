@@ -4,7 +4,7 @@ import path from 'node:path'
 import { ROOT, env, paths } from '../config.ts'
 import { all, now, one, run } from '../store/db.ts'
 import { requireCheckout } from '../catalogue/schema.ts'
-import { findRow } from '../library.ts'
+import { findRows } from '../library.ts'
 import { getDraft, markExported } from '../research/drafts.ts'
 import { checkAgainstSchema, conflictingEdits, missingReferences, planDraft, type Plan, type RowOp } from '../sql/plan.ts'
 import { renderFile, renderUp } from '../sql/emit.ts'
@@ -37,14 +37,17 @@ export function history(): { files: string[]; hash: string } {
 export type Entry = { candidateId: string; revision: number; data: Draft; name: string; image: string | null }
 
 /** The approved revision of each queued candidate that is selected. */
-export function selectedEntries(onlySelected = true): Entry[] {
-  const rows = all<{ candidate_id: string; revision: number; selected: number }>('SELECT candidate_id, revision, selected FROM queue ORDER BY added_at, candidate_id')
+export function selectedEntries(onlySelected = true, only?: string): Entry[] {
+  const rows = only
+    ? all<{ candidate_id: string; revision: number; selected: number }>('SELECT candidate_id, revision, selected FROM queue WHERE candidate_id = ?', only)
+    : all<{ candidate_id: string; revision: number; selected: number }>('SELECT candidate_id, revision, selected FROM queue ORDER BY added_at, candidate_id')
   const out: Entry[] = []
+  const byId = findRows(rows.filter((r) => !onlySelected || r.selected).map((r) => r.candidate_id))
   for (const r of rows) {
     if (onlySelected && !r.selected) continue
     const draft = getDraft(r.candidate_id)
     if (!draft?.approvedData) continue
-    const row = findRow(r.candidate_id)
+    const row = byId.get(r.candidate_id)
     out.push({ candidateId: r.candidate_id, revision: draft.revision, data: draft.approvedData, name: row?.name ?? draft.approvedData.name, image: row?.image ?? null })
   }
   return out.sort((a, b) => a.candidateId.localeCompare(b.candidateId))
@@ -71,10 +74,14 @@ export type Batch = {
   selectionHash: string
 }
 
-export async function buildBatch(entries = selectedEntries()): Promise<Batch> {
+export async function buildBatch(entries = selectedEntries(), onProgress?: (done: number, total: number, name: string) => void): Promise<Batch> {
   requireCheckout()
   const plans: Plan[] = []
-  for (const e of entries) plans.push(await planDraft(e.data, { image: e.image, candidateName: e.name }))
+  for (const e of entries) {
+    onProgress?.(plans.length, entries.length, e.name)
+    plans.push(await planDraft(e.data, { image: e.image, candidateName: e.name }))
+  }
+  onProgress?.(plans.length, entries.length, 'the references')
   const ops = plans.flatMap((p) => p.ops)
   const problems = [...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {
@@ -92,7 +99,7 @@ export async function buildBatch(entries = selectedEntries()): Promise<Batch> {
 
 /** The preview of one entry: exactly its contribution to the batch. */
 export async function previewEntry(candidateId: string): Promise<{ sql: string; statements: number; notes: string[] }> {
-  const entry = selectedEntries(false).find((e) => e.candidateId === candidateId)
+  const entry = selectedEntries(false, candidateId)[0]
   if (!entry) throw new Error('That entry is not in the queue.')
   const plan = await planDraft(entry.data, { image: entry.image, candidateName: entry.name })
   return { sql: renderUp(plan.ops), statements: plan.ops.length, notes: plan.notes }
@@ -181,7 +188,7 @@ export async function dbmateTest(fileName: string, sql: string, ops: RowOp[], on
 /** Tests the queue's selection: builds the file, applies it on 5433 and records the result. */
 export async function testMigration(onStep?: (label: string) => void): Promise<TestRecord> {
   requireCheckout()
-  const batch = await buildBatch()
+  const batch = await buildBatch(selectedEntries(), (done, total, name) => onStep?.(done < total ? `Testing the migration: working out the SQL for ${name} (${done + 1} of ${total})` : 'Testing the migration: checking the references'))
   if (!batch.entries.length) throw new Error('Nothing is selected in the queue.')
   if (batch.alreadyApplied) throw new Error('Already applied: the selected revisions change nothing that is not already in the catalogue.')
   if (batch.problems.length) throw new Error(`The batch has problems:\n${batch.problems.join('\n')}`)
@@ -200,10 +207,42 @@ export function newTimestamp(): string {
 export type ExportState = { ready: boolean; reason: string | null; test: TestRecord | null; destination: string; existing: string | null }
 
 /** Whether Export may run: a successful test of the same selection, SQL and history, and no clash. */
-export async function exportState(): Promise<ExportState> {
+/*
+ * The Queue screen's batch check plans every selected entry against the catalogue, which takes a
+ * while for a big queue. Requests that arrive while one is being worked out for the same queue
+ * share it, rather than each starting another.
+ */
+let shared: { key: string; promise: Promise<Batch> } | null = null
+
+function queueKey(): string {
+  return JSON.stringify(all('SELECT candidate_id, revision, selected FROM queue ORDER BY candidate_id'))
+}
+
+/** Whether the batch for the queue as it is now is already being worked out. */
+export function sharedBatchRunning(): boolean {
+  return !!shared && shared.key === queueKey()
+}
+
+export function sharedBatch(onProgress?: (done: number, total: number, name: string) => void): Promise<Batch> {
+  const key = queueKey()
+  if (shared && shared.key === key) return shared.promise
+  const mine = { key, promise: null as unknown as Promise<Batch> }
+  mine.promise = (async () => {
+    try {
+      return await buildBatch(selectedEntries(), onProgress)
+    } finally {
+      // Cleared before anyone sees the result, so a request after this one checks again.
+      if (shared === mine) shared = null
+    }
+  })()
+  shared = mine
+  return mine.promise
+}
+
+export async function exportState(prebuilt?: Batch): Promise<ExportState> {
   const status = requireCheckout()
   const test = latestTest()
-  const batch = await buildBatch()
+  const batch = prebuilt ?? (await buildBatch())
   const destination = status.migrations
   if (!batch.entries.length) return { ready: false, reason: 'Nothing is selected in the queue.', test, destination, existing: null }
   if (batch.alreadyApplied) return { ready: false, reason: 'Already applied. The selected revisions change nothing in the catalogue.', test, destination, existing: null }

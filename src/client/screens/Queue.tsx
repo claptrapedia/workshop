@@ -10,11 +10,14 @@ import { Chip, Empty, Facts, Kicker, OutputBlock, PageHeader, Panel, TextAction 
 import { SqlBlock } from '../ui/SqlBlock.tsx'
 
 type QueueData = {
-  entries: { candidateId: string; name: string; id: string | null; kind: string | null; table: string; change: string; revision: number; selected: boolean; stale: boolean; preview: { sql: string; statements: number; notes: string[] } | null; error: string | null }[]
-  state: { ready: boolean; reason: string | null; test: { fileName: string; ok: boolean; output: string; at: string; sql: string } | null; destination: string; existing: string | null }
-  batch: { statements: number; problems: string[]; notes: string[]; slug: string; alreadyApplied: boolean } | null
+  entries: { candidateId: string; name: string; id: string | null; kind: string | null; table: string; change: string; revision: number; selected: boolean; stale: boolean }[]
   exports: { file: string; path: string; at: string; entries: { name: string; id: string; revision: number }[]; exists: boolean }[]
 }
+type BatchData = {
+  state: { ready: boolean; reason: string | null; test: { fileName: string; ok: boolean; output: string; at: string; sql: string } | null; destination: string; existing: string | null }
+  batch: { statements: number; problems: string[]; notes: string[]; slug: string; alreadyApplied: boolean } | null
+}
+type PreviewData = { preview: { sql: string; statements: number; notes: string[] } | null; error: string | null }
 
 type DatabaseData = {
   checkout: { dir: string; schema: string; migrations: string; ok: boolean; missing: string[] }
@@ -27,6 +30,8 @@ type DatabaseData = {
 function QueueRow({ entry }: { entry: QueueData['entries'][number] }) {
   const [open, setOpen] = useState(false)
   const act = useAction()
+  // A row's SQL is worked out only when it is opened.
+  const { data: p, isFetching } = useQuery({ queryKey: [...KEYS.queue, 'preview', entry.candidateId], queryFn: () => get<PreviewData>(`/api/queue/preview?id=${encodeURIComponent(entry.candidateId)}`), enabled: open })
   return (
     <Box sx={{ borderBottom: '1px solid rgba(35,41,52,0.4)', px: 2, py: 1.5, '&:last-of-type': { borderBottom: 0 } }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -39,16 +44,17 @@ function QueueRow({ entry }: { entry: QueueData['entries'][number] }) {
           </Box>
           <Box sx={{ mt: 0.25, fontFamily: MONO, fontSize: 13, color: C.mutedFg }}>catalogue.{entry.table} · {entry.id} · revision {entry.revision}</Box>
         </Box>
-        <Box component="span" className="tnum" sx={{ fontFamily: MONO, fontSize: 13, color: C.mutedFg }}>{entry.preview ? `${entry.preview.statements} stmt` : ''}</Box>
+        <Box component="span" className="tnum" sx={{ fontFamily: MONO, fontSize: 13, color: C.mutedFg }}>{p?.preview ? `${p.preview.statements} stmt` : ''}</Box>
         <TextAction onClick={() => setOpen((v) => !v)}><ChevronDown style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} /></TextAction>
         <TextAction hover={C.danger} onClick={() => void act(() => post('/api/queue/remove', { candidateId: entry.candidateId }))} title="Take out of the queue"><X /></TextAction>
       </Box>
-      {entry.error && <Box sx={{ mt: 1, ml: 5, fontFamily: MONO, fontSize: 13, color: C.danger }}>{entry.error}</Box>}
-      {open && entry.preview && (
+      {open && p?.error && <Box sx={{ mt: 1, ml: 5, fontFamily: MONO, fontSize: 13, color: C.danger }}>{p.error}</Box>}
+      {open && !p && isFetching && <Box sx={{ mt: 1, ml: 5, fontFamily: MONO, fontSize: 13, color: C.mutedFg }}>Working out the SQL…</Box>}
+      {open && p?.preview && (
         <Box sx={{ mt: 1.5, ml: { md: 5 } }}>
           <Kicker sx={{ mb: 1 }}>Preview SQL · {entry.name}</Kicker>
-          {entry.preview.notes.map((n) => <Box key={n} sx={{ mb: 1, fontSize: 13.5, color: C.amber }}>{n}</Box>)}
-          <SqlBlock sql={entry.preview.sql || '-- This entry changes nothing that is not already in the catalogue.'} />
+          {p.preview.notes.map((n) => <Box key={n} sx={{ mb: 1, fontSize: 13.5, color: C.amber }}>{n}</Box>)}
+          <SqlBlock sql={p.preview.sql || '-- This entry changes nothing that is not already in the catalogue.'} />
         </Box>
       )}
     </Box>
@@ -61,13 +67,15 @@ export function useDatabase() {
 
 export default function Queue() {
   const { data } = useQuery({ queryKey: KEYS.queue, queryFn: () => get<QueueData>('/api/queue') })
+  // The batch check (statements, problems, export state) is slower, so it loads on its own and shows on the bar.
+  const { data: checked, isFetching: checking } = useQuery({ queryKey: [...KEYS.queue, 'batch'], queryFn: () => get<BatchData>('/api/queue/batch') })
   const { data: db } = useDatabase()
   const { report } = useWork()
   const act = useAction()
   const entries = data?.entries ?? []
   const selected = entries.filter((e) => e.selected)
-  const test = data?.state?.test
-  const canTest = selected.length > 0 && !data?.batch?.alreadyApplied && !(data?.batch?.problems.length)
+  const test = checked?.state?.test
+  const canTest = !checking && selected.length > 0 && !checked?.batch?.alreadyApplied && !(checked?.batch?.problems.length)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -77,28 +85,28 @@ export default function Queue() {
         meta={
           <>
             <Chip tone="ion">{entries.length} approved</Chip>
-            <Chip>{data?.batch?.statements ?? 0} statements selected</Chip>
+            <Chip>{checking ? 'checking the batch…' : `${checked?.batch?.statements ?? 0} statements selected`}</Chip>
             <Chip tone="signal">one _DATA_ file</Chip>
           </>
         }
         actions={
           <>
             <Button variant="outlined" startIcon={<FlaskConical />} disabled={!canTest} onClick={() => void act(() => post('/api/migration/test'))}>Test migration</Button>
-            <Button variant="contained" startIcon={<Download />} disabled={!data?.state?.ready} onClick={() => void act(() => post('/api/migration/export'))}>Export</Button>
+            <Button variant="contained" startIcon={<Download />} disabled={checking || !checked?.state?.ready} onClick={() => void act(() => post('/api/migration/export'))}>Export</Button>
             <Button variant="text" startIcon={<Play />} onClick={() => void act(() => post('/api/migration/apply-local'))} title="Runs the database checkout's pnpm migrate against 127.0.0.1:5432">Apply locally</Button>
           </>
         }
       />
-      {data?.state?.reason && (
-        <Box sx={{ borderRadius: '3.6px', border: `1px solid ${data.batch?.alreadyApplied ? 'rgba(165,255,0,0.35)' : 'rgba(251,191,36,0.35)'}`, bgcolor: data.batch?.alreadyApplied ? 'rgba(165,255,0,0.06)' : 'rgba(251,191,36,0.06)', px: 2, py: 1.25, fontSize: 15, color: C.foreground }}>
-          <Kicker color={data.batch?.alreadyApplied ? C.signal : C.amber}>{data.batch?.alreadyApplied ? 'already applied' : 'export is off'}</Kicker>
-          <Box sx={{ mt: 0.5 }}>{data.state.reason}</Box>
+      {checked?.state?.reason && (
+        <Box sx={{ borderRadius: '3.6px', border: `1px solid ${checked.batch?.alreadyApplied ? 'rgba(165,255,0,0.35)' : 'rgba(251,191,36,0.35)'}`, bgcolor: checked.batch?.alreadyApplied ? 'rgba(165,255,0,0.06)' : 'rgba(251,191,36,0.06)', px: 2, py: 1.25, fontSize: 15, color: C.foreground }}>
+          <Kicker color={checked.batch?.alreadyApplied ? C.signal : C.amber}>{checked.batch?.alreadyApplied ? 'already applied' : 'export is off'}</Kicker>
+          <Box sx={{ mt: 0.5 }}>{checked.state.reason}</Box>
         </Box>
       )}
-      {(data?.batch?.problems.length ?? 0) > 0 && (
+      {(checked?.batch?.problems.length ?? 0) > 0 && (
         <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(255,0,85,0.06)', px: 2, py: 1.25 }}>
           <Kicker color={C.danger}>before export</Kicker>
-          <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.5, fontSize: 14.5, lineHeight: 1.6 }}>{data!.batch!.problems.map((p) => <li key={p}>{p}</li>)}</Box>
+          <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.5, fontSize: 14.5, lineHeight: 1.6 }}>{checked!.batch!.problems.map((p) => <li key={p}>{p}</li>)}</Box>
         </Box>
       )}
       <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xl: 'minmax(0, 1.6fr) minmax(0, 1fr)' } }}>
@@ -108,11 +116,11 @@ export default function Queue() {
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Panel title="Where the file lands" kicker="export destination" accent={C.primary}>
             <Facts rows={[
-              ['file', test && data?.state?.ready ? test.fileName : `<timestamp>_DATA_${data?.batch?.slug ?? 'bl1_…'}.sql`],
+              ['file', test && checked?.state?.ready ? test.fileName : `<timestamp>_DATA_${checked?.batch?.slug ?? 'bl1_…'}.sql`],
               ['database', db?.checkout.dir || 'not set'],
               ['destination', 'db/migrations/'],
               ['site images', db?.site.img ?? 'not set'],
-              ['statements', String(data?.batch?.statements ?? 0)],
+              ['statements', String(checked?.batch?.statements ?? 0)],
             ]} />
             {db && !db.checkout.ok && <Box sx={{ mt: 1.5, fontSize: 14, color: C.danger }}>{db.checkout.missing.join(' ')}</Box>}
           </Panel>

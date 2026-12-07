@@ -301,6 +301,18 @@ export function findRow(id: string): Row | null {
   return loadRows().find((r) => r.id === id) ?? null
 }
 
+/** Many rows at once: the list is loaded once, not once per row (the queue has hundreds). */
+export function findRows(ids: string[]): Map<string, Row> {
+  const out = new Map<string, Row>()
+  const wanted = new Set(ids.filter((id) => !id.startsWith('base:')))
+  if (wanted.size) for (const r of loadRows()) if (wanted.has(r.id)) out.set(r.id, r)
+  for (const id of ids) if (id.startsWith('base:')) {
+    const r = findRow(id)
+    if (r) out.set(id, r)
+  }
+  return out
+}
+
 /** The rarities an item's draft gives it: the approved revision when there is one, else the working text. */
 export function draftRarities(id: string): string[] {
   const d = one<{ data: string; approved_data: string | null }>('SELECT data, approved_data FROM drafts WHERE candidate_id = ?', id)

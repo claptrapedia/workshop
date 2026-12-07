@@ -1,8 +1,9 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { usePersisted } from '../persist.ts'
 import { Box, Collapse } from '@mui/material'
 import { ChevronDown, Crosshair, Pause, Play, Square } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { post } from '../api.ts'
+import { post, requests } from '../api.ts'
 import { useAction, useWork } from '../work.tsx'
 import { C, EASE, LEVEL, MONO } from '../theme.ts'
 import { MonoButton, TextAction, Kicker } from '../ui/kit.tsx'
@@ -19,7 +20,22 @@ function clock(iso: string): string {
   return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-/** The one work bar. It is the only progress indicator in the app. */
+/** How many requests the page is waiting on, once they have taken longer than a blink (no flicker on quick ones). */
+function useLoading(delayMs = 300): number {
+  const n = useSyncExternalStore(requests.subscribe, requests.count)
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (!n) {
+      setShown(0)
+      return
+    }
+    const t = setTimeout(() => setShown(requests.count()), delayMs)
+    return () => clearTimeout(t)
+  }, [n, delayMs])
+  return n ? shown : 0
+}
+
+/** The one work bar. It is the only progress indicator in the app: the server's jobs, and the page waiting on the server. */
 export default function WorkBar({ ready }: { ready: boolean }) {
   const { bar, recent, setFocus } = useWork()
   const act = useAction()
@@ -27,10 +43,13 @@ export default function WorkBar({ ready }: { ready: boolean }) {
   const [open, setOpen] = usePersisted('workbar.open', false)
   const run = bar.run
   const paused = bar.mode === 'paused'
-  const idle = bar.mode === 'idle'
+  const loading = useLoading()
+  // The server has nothing on its bar, but the page is still waiting on it.
+  const pageOnly = bar.mode === 'idle' && loading > 0
+  const idle = bar.mode === 'idle' && !pageOnly
   const latest = recent[0]
   const hue = latest ? (LEVEL[latest.level] ?? LEVEL.note!) : LEVEL.note!
-  const indeterminate = !idle && bar.progress === null
+  const indeterminate = pageOnly || (!idle && bar.progress === null)
   const pct = idle ? 0 : Math.round((bar.progress ?? 0) * 100)
 
   const current = () => {
@@ -45,7 +64,7 @@ export default function WorkBar({ ready }: { ready: boolean }) {
         <Box sx={{ display: { xs: 'none', sm: 'block' }, fontFamily: MONO, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.18em', color: C.mutedFg }}>Work</Box>
         <Box sx={{ display: { xs: 'none', sm: 'block' }, height: 12, width: '1px', bgcolor: C.border }} />
         <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15, fontWeight: 500, color: C.foreground }} data-testid="bar-label">
-          {idle ? <Box component="span" sx={{ color: C.mutedFg }}>Idle</Box> : paused ? <Box component="span" sx={{ color: C.amber }}>Paused · {bar.label}</Box> : bar.label}
+          {idle ? <Box component="span" sx={{ color: C.mutedFg }}>Idle</Box> : pageOnly ? `Loading the page: waiting on the server (${loading} request${loading === 1 ? '' : 's'})` : paused ? <Box component="span" sx={{ color: C.amber }}>Paused · {bar.label}</Box> : bar.label}
         </Box>
         {run && ready && (
           <Box sx={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 0.75 }}>
@@ -92,8 +111,13 @@ export default function WorkBar({ ready }: { ready: boolean }) {
                     : { borderColor: 'rgba(165,255,0,0.4)', color: C.signal }),
               }}
             >
-              {idle ? 'idle' : paused ? 'paused' : 'running'}
+              {idle ? 'idle' : paused ? 'paused' : pageOnly ? 'loading' : 'running'}
             </Box>
+            {loading > 0 && !pageOnly && (
+              <Box component="span" className="tnum" title="Requests this page is waiting on" sx={QUEUED}>
+                page loading · {loading}
+              </Box>
+            )}
             {bar.queued.drafts.length > 0 && (
               <Box component="span" className="tnum" title={`Drafts waiting for their turn, in order: ${bar.queued.drafts.join(', ')}`} sx={QUEUED}>
                 {bar.queued.drafts.length} draft{bar.queued.drafts.length === 1 ? '' : 's'} queued
