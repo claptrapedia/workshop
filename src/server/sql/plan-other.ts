@@ -38,7 +38,7 @@ export async function planOther(draft: Draft, _maxChunk = 99, ctx: ItemContext |
     if (draft.kind === 'mission') {
       const have = await planDeps.rows('mission_enemies', { mission_id: draft.id, game_id: game })
       for (const e of draft.enemies) {
-        const enemyId = e.id ?? (await resolveRef('enemy', e.name)).id
+        const enemyId = e.id ?? (await resolveRef('enemy', e.name, draft.dlc_id ?? null)).id
         if (!enemyId) {
           notes.push(`${e.name} is not an enemy row yet, so no mission_enemies row was written for it.`)
           continue

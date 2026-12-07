@@ -5,6 +5,7 @@ import { all, now, one, run, tx } from './store/db.ts'
 import { matchImage } from './images.ts'
 import { topRarityOf } from './extract/rarity.ts'
 import { baseAsRow } from './research/base.ts'
+import { idProblems } from './research/ids.ts'
 import { groupKey } from '../shared/groups.ts'
 import type { CandidateDetail, GroupNode, ListRow, RawRecord } from '../shared/types.ts'
 import {
@@ -344,6 +345,7 @@ export function detail(id: string): CandidateDetail | null {
     attention: attention ?? null,
     rarities: draftRarities(id),
     extractRarity: topRarityOf(row.pathKey),
+    idProblems: idProblems(id),
   }
 }
 

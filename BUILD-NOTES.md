@@ -279,3 +279,15 @@ Adding 200 enemies to the queue froze the app. Each load of the Queue screen pla
 - `invalidate` gathers keys and sends them at most twice a second, so a run of any size asks pages to reload a handful of times.
 - The work bar shows the browser's side too: when the server has nothing on the bar but the page has been waiting on it for more than 300ms, the bar reads "Loading the page: waiting on the server (N requests)" with the moving bar; while a server job is on the bar, a "page loading · N" chip shows beside it.
 - Testing a migration reports the planning on the bar the same way.
+
+## One id per row, even when names are shared (2026-12-07)
+
+The first enemies export wrote 199 enemies from 200 drafts: the base game's Gatling Turret and Robot Revolution's both had the id `gatling-turret`, so the second insert updated the first (`ON CONFLICT DO UPDATE`). Nothing flagged it, because the batch's clash check told entries apart by their id. The migration was rolled back on 5432 with the database repo's own `pnpm rollback`, its file moved out of `db/migrations`, and the 200 drafts put back to approved (`revertExport`).
+
+- **The id rule** (`research/ids.ts`): a name only one row has keeps the plain slug. When several rows of one kind share a name, the one that ranks first on its own keeps it and the rest get a suffix saying what differs. Items: a legendary or pearlescent weapon, shield or grenade mod first, then the others, then class mods, then artifacts; a weapon's suffix is its subtype, a class mod's `class-mod`, an artifact's `artifact`, plus the character when several of that kind share the name. Enemies, locations and missions: the base game first, the others get their DLC. Still equal: a number, in a fixed order. The name stays exactly as the game shows it. The slug (the page address) is the id. An enemy and an item may share an id: they are different tables.
+- The existing drafts were given the new ids (21 drafts: the Robot Revolution turret, Cobra combat rifle, Defender, Ogre and Sniper class mods, and the 16 element artifacts). Each was unapproved for the change and needs approving again.
+- **Finding the published row** no longer goes by name when the name is shared: only the id counts.
+- **Batch check**: two entries with one id in the same table is a problem ("… both use the id gatling-turret in catalogue.enemies"), and the clash check tells entries apart by their plan, not their id.
+- **Draft panel**: a red "the id clashes" box when another draft uses the same id, or the name is shared and the id is not the one the rule gives. Batch Approve leaves those drafts, marked needs attention.
+- **Drops and mission enemies by name**: when two share the name, the one from the same DLC as the draft that names it wins, then the base game's.
+- **Items need a schema change**: `catalogue.items` has `UNIQUE (game_id, name)`, which the game's own names break (two Cobras, two Defenders, four artifacts called Corrosive). That constraint is dropped or replaced in the database repo before items are migrated.

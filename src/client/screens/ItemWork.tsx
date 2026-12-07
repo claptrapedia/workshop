@@ -256,6 +256,19 @@ function RarityClaims({ draft }: { draft: Draft }) {
   )
 }
 
+function IdProblems({ problems }: { problems: string[] }) {
+  if (!problems.length) return null
+  return (
+    <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(255,0,85,0.4)', bgcolor: 'rgba(255,0,85,0.06)', p: 1.5 }}>
+      <Kicker color={C.danger}>the id clashes</Kicker>
+      <Box sx={{ mt: 0.75, fontSize: 13, color: C.mutedFg }}>Two catalogue rows with one id means the second replaces the first. Write draft again to give this one its own id. The batch check refuses it until then.</Box>
+      <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 14, lineHeight: 1.6, color: C.foreground }}>
+        {problems.map((p) => <li key={p}>{p}</li>)}
+      </Box>
+    </Box>
+  )
+}
+
 function DraftPanel({ item }: { item: CandidateDetail }) {
   const { data: record } = useDraft(item.id)
   const act = useAction()
@@ -300,6 +313,7 @@ function DraftPanel({ item }: { item: CandidateDetail }) {
           )}
           <InternalNames draft={local} />
           <RarityClaims draft={local} />
+          <IdProblems problems={item.idProblems ?? []} />
           {local.conflicts?.length > 0 && (
             <Box sx={{ borderRadius: '3.6px', border: '1px solid rgba(251,191,36,0.35)', bgcolor: 'rgba(251,191,36,0.06)', p: 1.5 }}>
               <Kicker color={C.amber}>conflicts, uncertain matches and unknowns</Kicker>

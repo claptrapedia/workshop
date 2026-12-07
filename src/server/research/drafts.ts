@@ -118,6 +118,17 @@ export function unapproveDraft(id: string): DraftRecord {
   return getDraft(id)!
 }
 
+/**
+ * Undoes markExported after the migration was rolled back and its file taken out of
+ * db/migrations: the draft is approved at the same revision again, ready to queue.
+ */
+export function revertExport(id: string): DraftRecord {
+  const existing = getDraft(id)
+  if (!existing || existing.status !== 'exported') throw new Error('That draft is not exported.')
+  run(`UPDATE drafts SET status = 'approved', exported_revision = NULL, exported_file = NULL, exported_at = NULL WHERE candidate_id = ?`, id)
+  return getDraft(id)!
+}
+
 export function markExported(id: string, revision: number, file: string): void {
   run(`UPDATE drafts SET status = 'exported', exported_revision = ?, exported_file = ?, exported_at = ? WHERE candidate_id = ?`, revision, file, now(), id)
 }

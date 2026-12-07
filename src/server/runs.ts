@@ -15,6 +15,7 @@ import { draftInLine, findWithReport, writeWithReport } from './routes/research.
 import { approveDraft } from './research/drafts.ts'
 import { clearAttention, setAttention } from './routes/sources.ts'
 import { internalNames, rarityClaims } from '../shared/prose-check.ts'
+import { idProblems } from './research/ids.ts'
 import { findLinkedPages } from './research/find.ts'
 import { addToQueue } from './routes/migrate.ts'
 import { invalidate, log, setRun } from './work.ts'
@@ -460,8 +461,9 @@ function approveItem(id: string): 'done' | 'skipped' | 'failed' {
   }
   const leaked = internalNames(d.data)
   const claims = rarityClaims(d.data)
-  if (leaked.length || claims.length) {
-    const why = [leaked.length ? `the prose names internal game parts (${[...new Set(leaked.flatMap((h) => h.names))].join(', ')})` : '', claims.length ? `the prose gives a rarity its rarities do not match (${claims.map((c) => `"${c.phrase}"`).join(', ')})` : ''].filter(Boolean).join(', and ')
+  const clashes = idProblems(id)
+  if (leaked.length || claims.length || clashes.length) {
+    const why = [leaked.length ? `the prose names internal game parts (${[...new Set(leaked.flatMap((h) => h.names))].join(', ')})` : '', claims.length ? `the prose gives a rarity its rarities do not match (${claims.map((c) => `"${c.phrase}"`).join(', ')})` : '', clashes.length ? `the id clashes: ${clashes.join(' ')}` : ''].filter(Boolean).join(', and ')
     const message = `${name} · left for you to approve: ${why}. Check the red box on the item page.`
     setAttention(id, 'approve', message, null)
     log({ level: 'warning', action: 'approve', candidate_id: id, message })

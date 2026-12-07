@@ -248,10 +248,10 @@ describe('runs', () => {
     const base = drafts.getDraft(smgs[2]!.id)!.data as Record<string, unknown>
     const meta = { agent: 'claude', model: 'test', proseModel: null, published: null, inputsHash: 'x' }
     const [plain, leaky, wrongTier, done] = [smgs[4]!, smgs[5]!, smgs[6]!, smgs[7]!]
-    drafts.saveProposal(plain.id, { ...base, name: plain.name, description: 'A fast Maliwan SMG.' } as never, meta)
-    drafts.saveProposal(leaky.id, { ...base, name: leaky.name, description: 'It always spawns with barrel3.' } as never, meta)
-    drafts.saveProposal(wrongTier.id, { ...base, name: wrongTier.name, rarities: ['common', 'uncommon', 'rare', 'epic'], description: 'It appears only at common rarity.' } as never, meta)
-    drafts.saveProposal(done.id, { ...base, name: done.name } as never, meta)
+    drafts.saveProposal(plain.id, { ...base, id: `${plain.id.slice(-24).replace(/[^a-z0-9]+/g, '-')}`, name: plain.name, description: 'A fast Maliwan SMG.' } as never, meta)
+    drafts.saveProposal(leaky.id, { ...base, id: `${leaky.id.slice(-24).replace(/[^a-z0-9]+/g, '-')}`, name: leaky.name, description: 'It always spawns with barrel3.' } as never, meta)
+    drafts.saveProposal(wrongTier.id, { ...base, id: `${wrongTier.id.slice(-24).replace(/[^a-z0-9]+/g, '-')}`, name: wrongTier.name, rarities: ['common', 'uncommon', 'rare', 'epic'], description: 'It appears only at common rarity.' } as never, meta)
+    drafts.saveProposal(done.id, { ...base, id: `${done.id.slice(-24).replace(/[^a-z0-9]+/g, '-')}`, name: done.name } as never, meta)
     drafts.approveDraft(done.id)
 
     const open = smgs.filter((x) => drafts.getDraft(x.id)?.status === 'draft').map((x) => x.id)

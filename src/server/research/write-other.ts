@@ -4,7 +4,7 @@ import { schemaForPrompt } from '../catalogue/schema.ts'
 import { capturesText, describeRow, gatherEvidence, hasEvidence } from './evidence.ts'
 import { saveProposal } from './drafts.ts'
 import { NoEvidence, STYLE, deps, inputsHash, originDlc, type WriteResult } from './write.ts'
-import { slugify } from '../../shared/vocab.ts'
+import { idFor, nameShared } from './ids.ts'
 import type { EnemyDraft, LocationDraft, MissionDraft, SourceRef } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
 
@@ -103,8 +103,8 @@ export async function writeOtherDraft(id: string, onStep?: (label: string) => vo
   }
   if (!hasEvidence(evidence)) throw new NoEvidence(`${row.name} has no captured page, of its own or from the library. Find pages, or add one from the library, and capture it first.`)
   const v = await deps.vocab()
-  const slug = slugify(row.name)
-  const published = await deps.published(TABLE[kind], row.name, slug)
+  const slug = idFor(row)
+  const published = await deps.published(TABLE[kind], row.name, slug, nameShared(row))
   const entityId = (published?.id as string | undefined) ?? slug
 
   onStep?.(`Waiting on the agent: deciding the facts for ${row.name}`)

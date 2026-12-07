@@ -228,7 +228,7 @@ export async function planItem(draft: ItemDraft, ctx: ItemContext, maxChunk = 99
     const kinds: [('enemy' | 'location' | 'mission'), { id: string | null; name: string }[], string][] = [['enemy', draft.drops.enemies, 'enemy_id'], ['location', draft.drops.locations, 'location_id'], ['mission', draft.drops.missions, 'mission_id']]
     for (const [kind, list, column] of kinds) {
       for (const ref of list) {
-        const refId = ref.id ?? (await resolveRef(kind, ref.name)).id
+        const refId = ref.id ?? (await resolveRef(kind, ref.name, draft.dlc_id ?? null)).id
         if (refId) wanted.push({ ...base, ...none, [column]: refId })
         else unresolved.push(ref)
       }
@@ -290,17 +290,20 @@ export async function missingReferences(plans: Plan[]): Promise<string[]> {
   return [...new Set(out)]
 }
 
-/** Two entries in one batch that write the same row differently. */
+/**
+ * Two entries in one batch that write the same row differently. Entries are told apart by their
+ * plan, not their id: two drafts with the same id are exactly the case to catch.
+ */
 export function conflictingEdits(plans: Plan[]): string[] {
-  const seen = new Map<string, { entry: string; values: string }>()
+  const seen = new Map<string, { plan: Plan; entry: string; values: string }>()
   const out: string[] = []
   for (const p of plans) {
     for (const op of p.ops) {
       const k = `${op.table}:${op.key.map((c) => String(op.values[c])).join('|')}`
       const v = JSON.stringify(op.values)
       const prior = seen.get(k)
-      if (prior && prior.entry !== p.entry && prior.values !== v) out.push(`${prior.entry} and ${p.entry} both change catalogue.${op.table} ${op.key.map((c) => op.values[c]).join(' / ')} differently.`)
-      seen.set(k, { entry: p.entry, values: v })
+      if (prior && prior.plan !== p && prior.values !== v) out.push(`${prior.entry} and ${p.entry} both change catalogue.${op.table} ${op.key.map((c) => op.values[c]).join(' / ')} differently.`)
+      seen.set(k, { plan: p, entry: p.entry, values: v })
     }
   }
   return out

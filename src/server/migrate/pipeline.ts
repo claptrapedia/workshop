@@ -83,7 +83,7 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
   }
   onProgress?.(plans.length, entries.length, 'the references')
   const ops = plans.flatMap((p) => p.ops)
-  const problems = [...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
+  const problems = [...sameIds(entries), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {
     entries: entries.map((e) => ({ candidateId: e.candidateId, revision: e.revision, name: e.name, id: e.data.id })),
     plans,
@@ -95,6 +95,22 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
     alreadyApplied: entries.length > 0 && ops.length === 0,
     selectionHash: sha(JSON.stringify(entries.map((e) => [e.candidateId, e.revision, e.data]))),
   }
+}
+
+const TABLE_OF: Record<string, string> = { item: 'items', enemy: 'enemies', location: 'locations', mission: 'missions' }
+
+/** Two entries that would write the same row: the second would replace the first, with no error. */
+export function sameIds(entries: Entry[]): string[] {
+  const by = new Map<string, Entry[]>()
+  for (const e of entries) {
+    const table = TABLE_OF[e.data.kind]
+    if (!table) continue
+    const k = `${table}:${e.data.id}`
+    by.set(k, [...(by.get(k) ?? []), e])
+  }
+  return [...by.entries()]
+    .filter(([, list]) => list.length > 1)
+    .map(([k, list]) => `${list.map((e) => e.name).join(' and ')} ${list.length === 2 ? 'both use' : 'all use'} the id ${k.split(':')[1]} in catalogue.${k.split(':')[0]}, so only one row would be written. Write draft again on them so each gets its own id.`)
 }
 
 /** The preview of one entry: exactly its contribution to the batch. */

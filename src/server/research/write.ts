@@ -8,6 +8,7 @@ import { getCard, type Card } from '../sources/captures.ts'
 import { ensureCard, readCard, rollFromCard } from './card.ts'
 import { gameRarityFix } from './game-rarity.ts'
 import { GAME_ID, ITEM_TYPE_IDS, ORIGINS, slugify } from '../../shared/vocab.ts'
+import { idFor, nameShared } from './ids.ts'
 import { emptyRoll, type Draft, type ItemDraft } from '../../shared/draft.ts'
 import type { Row } from '../library.ts'
 
@@ -323,10 +324,14 @@ function validateProse(value: unknown): ItemProse {
 /* Writing one draft                                                   */
 /* ------------------------------------------------------------------ */
 
-/** The published row for this candidate: by id, then by name within the game. */
-export async function findPublished(table: 'items' | 'enemies' | 'locations' | 'missions', name: string, slug: string): Promise<Record<string, unknown> | null> {
+/**
+ * The published row for this candidate: by id, then by name within the game. When another row
+ * shares the name (the two Gatling Turrets), a row found by name could be the other one, so only
+ * the id counts.
+ */
+export async function findPublished(table: 'items' | 'enemies' | 'locations' | 'missions', name: string, slug: string, shared = false): Promise<Record<string, unknown> | null> {
   const byId = await publishedRow(table, slug, GAME_ID)
-  if (byId) return byId
+  if (byId || shared) return byId
   const rows = await query(`SELECT * FROM catalogue.${table} WHERE game_id = $1 AND (lower(name) = lower($2) OR slug = $3) LIMIT 1`, [GAME_ID, name, slug])
   return rows[0] ?? null
 }
@@ -338,7 +343,7 @@ export function inputsHash(evidence: Evidence): string {
 /** The catalogue lookups a draft needs. Tests replace them so they do not need PostgreSQL. */
 export const deps = {
   vocab: (): Promise<Vocab> => vocab(),
-  published: (table: 'items' | 'enemies' | 'locations' | 'missions', name: string, slug: string) => findPublished(table, name, slug),
+  published: (table: 'items' | 'enemies' | 'locations' | 'missions', name: string, slug: string, shared = false) => findPublished(table, name, slug, shared),
 }
 
 export type WriteResult = { draft: Draft; facts: AgentResult; prose: AgentResult | null }
@@ -349,8 +354,8 @@ export async function writeItemDraft(id: string, onStep?: (label: string) => voi
   if (!ITEM_TYPE_IDS.has(row.group)) throw new Error(`${row.name} is not an item.`)
   if (!hasEvidence(evidence)) throw new NoEvidence(`${row.name} has no captured page, of its own or from the library. Find pages, or add one from the library, and capture it first.`)
   const v = await deps.vocab()
-  const slug = slugify(row.name)
-  const published = await deps.published('items', row.name, slug)
+  const slug = idFor(row)
+  const published = await deps.published('items', row.name, slug, nameShared(row))
   const itemId = (published?.id as string | undefined) ?? slug
 
   const cards: Card[] = []

@@ -122,4 +122,6 @@ export type CandidateDetail = ListRow & {
   rarities: string[]
   /** Legendary or pearlescent when the game files say so for this row's own record. */
   extractRarity: 'legendary' | 'pearlescent' | null
+  /** Another draft uses the same id, or a shared name and an id the rule does not give. */
+  idProblems: string[]
 }
