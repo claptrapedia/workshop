@@ -19,6 +19,13 @@ after(async () => {
 })
 
 describe('capture text and facts', () => {
+  test('the wiki prints red text in red, and the colour is kept as a tag', () => {
+    const text = htmlToText('<main><h2>Special Weapon Effects</h2><p><span class="text-flavor">A watchful eye</span> – 3.9x zoom.</p><p><span style="color:red"><b>"Full of electric death"</b></span> - shock balls.</p><p><span style="color:#999">grey</span></p></main>')
+    assert.match(text, /\[red text: A watchful eye\] – 3\.9x zoom/)
+    assert.match(text, /\[red text: "Full of electric death"\] - shock balls/)
+    assert.doesNotMatch(text, /red text: grey/)
+  })
+
   test('an article becomes readable text: headings, list items and table rows', () => {
     const text = htmlToText('<main><h1>Hellfire</h1><nav>menu</nav><p>Every shot ignites.</p><ul><li>Body_1</li><li>Barrel_2</li></ul><table><tr><th>Level</th><th>Damage</th></tr><tr><td>48</td><td>359</td></tr></table><script>x()</script></main>')
     assert.match(text, /^Hellfire/)

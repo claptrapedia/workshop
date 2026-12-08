@@ -8,7 +8,7 @@ import { findRows } from '../library.ts'
 import { getDraft, markExported } from '../research/drafts.ts'
 import { checkAgainstSchema, conflictingEdits, missingReferences, planDraft, type Plan, type RowOp } from '../sql/plan.ts'
 import { renderFile, renderUp } from '../sql/emit.ts'
-import { settleSharedParts } from '../sql/shared-parts.ts'
+import { publishedParts, settleSharedParts } from '../sql/shared-parts.ts'
 import { sh, startTestDb, stopTestDb, testPsql, DockerProblem } from './docker.ts'
 import { publishImages, type SiteImage } from './site-images.ts'
 import type { Draft } from '../../shared/draft.ts'
@@ -84,7 +84,7 @@ export async function buildBatch(entries = selectedEntries(), onProgress?: (done
   }
   onProgress?.(plans.length, entries.length, 'the references')
   // A part every item of a type shares is described by each item's pages: one version is written.
-  const settled = settleSharedParts(plans)
+  const settled = settleSharedParts(plans, await publishedParts(plans))
   const ops = plans.flatMap((p) => p.ops)
   const problems = [...sameIds(entries), ...itemProblems(ops), ...rollProblems(ops), ...checkAgainstSchema(ops), ...conflictingEdits(plans), ...(await missingReferences(plans))]
   return {

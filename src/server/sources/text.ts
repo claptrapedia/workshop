@@ -12,6 +12,12 @@ import { parse, type HTMLElement, type Node } from 'node-html-parser'
 const DROP = '.w-condition-invisible,.w-dyn-bind-empty,script,style,noscript,iframe,object,embed,svg,canvas,form,input,textarea,select,button,nav,header,footer,.advertisement,.ad-slot,.ad-container,.mw-editsection,.navbox,.toc,#toc,.reference,sup.reference,.printfooter,.catlinks,.wds-global-navigation,.page-footer,.fandom-community-header__top-container'
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'main', 'aside', 'figure', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'blockquote', 'pre', 'br', 'hr', 'caption'])
 
+const RED = /(^|;)\s*color\s*:\s*(red|#f00|#ff0000)\s*(;|$)/i
+
+function isRed(el: HTMLElement): boolean {
+  return Boolean(el.classList?.contains('text-flavor') || RED.test(el.getAttribute('style') ?? ''))
+}
+
 function walk(node: Node, out: string[]): void {
   if (node.nodeType === 3) {
     out.push((node as unknown as { text: string }).text.replace(/\s+/g, ' '))
@@ -34,6 +40,15 @@ function walk(node: Node, out: string[]): void {
     const alt = el.getAttribute('alt')
     // An icon carries its value in alt, such as the element on a LootLemon card.
     if (alt && alt.length < 80) out.push(` ${alt} `)
+    return
+  }
+  // The wiki prints a card's red text in red (the text-flavor template or an inline red colour). The colour is
+  // the only sign of it, so it is kept as a tag the agent can read: [red text: A watchful eye].
+  if (isRed(el)) {
+    const inner: string[] = []
+    for (const child of el.childNodes) walk(child, inner)
+    const quote = inner.join('').replace(/\s+/g, ' ').trim()
+    if (quote) out.push(` [red text: ${quote}] `)
     return
   }
   const block = BLOCK.has(tag)

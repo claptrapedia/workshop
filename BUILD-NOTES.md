@@ -326,3 +326,12 @@ Before the operator queued the last four groups, the whole batch (105 items) was
 - `itemProblems` (`migrate/pipeline.ts`) checks items against `items_subtype_check`, `items_character_check` and `items_projectile_check`, as `rollProblems` does for cards, so these show before Test.
 
 With the corrections, the 105 items tested clean on 5433: 2,358 statements, two drop sources held back as agreed (Skar, Omega Assassins).
+
+## Red and white flavour text (2026-12-08)
+
+Eight flavour lines were stored as white: The Sentinel, The Dove and the six Eridian weapons. All eight are red text. A page's text lost the wiki's red colour, so the agent fell back on "red text is the legendary line". Carnage had no line at all: its page never prints "Holy crap! It shoots rockets!", the white line its barrel adds to the card.
+
+- `htmlToText` keeps the wiki's red (the `text-flavor` template or an inline red colour) as `[red text: …]`. Pages captured from now on carry it; stored captures keep their text until recaptured.
+- The Write draft prompt and the `item_flavours.kind` comment (`STRUC_comments`) say red is the special line of a unique or legendary item at any rarity, and white only a line shown in white, such as a part's or title's line on a generic gun (Carnage). Never white because the item is not legendary.
+- The nine drafts were corrected, approved again and exported as `DATA_bl1_cannon_and_8_more`: 9 statements.
+- `settleSharedParts` now lets a published part's other items vote: each published item outside the batch counts once for the published version (columns and stat list). Without it, the nine weapons alone re-settled shared Eridian parts and a stock's stat lines away from what the whole weapons batch had settled.
